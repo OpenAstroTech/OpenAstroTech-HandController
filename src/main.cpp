@@ -8,6 +8,7 @@
 #include "InputDevice.hpp"
 #if INFO_DISPLAY == 1
 #include "SSD1306_128x64_Display.hpp"
+#include "CoordinateGlyphs.hpp"
 #include "MenuCommands.hpp"
 #include "MenuDefinition.hpp"
 #include "JogController.hpp"
@@ -370,21 +371,40 @@ static void renderStatusScreen()
     const int bounce = (phase < 750) ? (int) (phase * 3 / 750) : 3 - (int) ((phase - 750) * 3 / 750);
     lcd->getDisplayDevice()->setPixel(0, 15 - bounce);
 
-    // Current coordinates. The :GX# compact forms are unseparated digit
-    // runs (RA HHMMSS, DEC sDDMMSS); give them the separators the mount's
-    // own display shows, and fall back to the raw field when they are not.
+    // Current coordinates, in the mount InfoDisplay's own big font
+    // (Bitmap7x15) and laid out exactly like its screen: RA at (8,24), DEC
+    // at (0,42), with the mount's LCD coordinate formats
+    // (%02dh%02dm%02ds / sDD@MM'SS) and its letter remap so the labels and
+    // units render as the same custom glyphs. Falls back to the raw field.
     String raField  = (fieldCount > 5 && fields[5].length() > 0) ? fields[5] : String("--");
     String decField = (fieldCount > 6 && fields[6].length() > 0) ? fields[6] : String("--");
+    char raFmt[16];
+    char decFmt[16];
     if (raField.length() == 6)
     {
-        raField = raField.substring(0, 2) + ":" + raField.substring(2, 4) + ":" + raField.substring(4, 6);
+        snprintf(raFmt, sizeof(raFmt), "%sh%sm%ss",
+                 raField.substring(0, 2).c_str(), raField.substring(2, 4).c_str(), raField.substring(4, 6).c_str());
+    }
+    else
+    {
+        snprintf(raFmt, sizeof(raFmt), "%s", raField.c_str());
     }
     if (decField.length() == 7)
     {
-        decField = decField.substring(0, 3) + "*" + decField.substring(3, 5) + ":" + decField.substring(5, 7);
+        snprintf(decFmt, sizeof(decFmt), "%s@%s'%s\"",
+                 decField.substring(0, 3).c_str(), decField.substring(3, 5).c_str(), decField.substring(5, 7).c_str());
     }
-    lcd->drawString(8, 24, (String("RA ") + raField).c_str());
-    lcd->drawString(0, 36, (String("DEC ") + decField).c_str());
+    else
+    {
+        snprintf(decFmt, sizeof(decFmt), "%s", decField.c_str());
+    }
+    char raText[24];
+    char decText[24];
+    remapCoordinateGlyphs(raFmt, raText, sizeof(raText));
+    remapCoordinateGlyphs(decFmt, decText, sizeof(decText));
+    lcd->setCurrentFont(Bitmap7x15);
+    lcd->getDisplayDevice()->drawString(8, 24, raText);
+    lcd->getDisplayDevice()->drawString(0, 42, decText);
 
     // Bottom strip (the 3x5 font has no lowercase).
     lcd->setCurrentFont(Bitmap3x5);
