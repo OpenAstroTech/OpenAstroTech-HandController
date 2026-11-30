@@ -406,11 +406,13 @@ static void renderStatusScreen()
     lcd->getDisplayDevice()->drawString(8, 24, raText);
     lcd->getDisplayDevice()->drawString(0, 42, decText);
 
-    // Bottom strip (the 3x5 font has no lowercase).
+    // Bottom strip (the 3x5 font has no lowercase). The version is
+    // right-aligned so no digit is clipped at the display edge.
     lcd->setCurrentFont(Bitmap3x5);
     OLEDDisplay* dev = lcd->getDisplayDevice();
     dev->drawString(0, 59, connected ? "MOUNT" : "----");
-    dev->drawString(100, 59, "HC " VERSION);
+    String hcVersion = String("HC ") + VERSION;
+    dev->drawString(128 - (int) dev->getStringWidth(hcVersion.c_str()), 59, hcVersion.c_str());
 
     lcd->display();
 }
