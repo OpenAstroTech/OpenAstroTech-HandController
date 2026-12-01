@@ -72,6 +72,17 @@ static void openMenu()
     lastRender = millis();
 }
 
+// Draws the menu's current screen without making the navigator live, for
+// the moment the jog exit long-press fires: the button is still held, and
+// a live navigator would act on it. render() refuses to draw an inactive
+// menu, hence the brief activation. openMenu() on release makes it live.
+static void previewMenu()
+{
+    menuNav->setActive(true);
+    menuNav->render();
+    menuNav->setActive(false);
+}
+
 // Hardware profile flow: the :XGM# query retries every 2 s until the mount
 // answers (its USB-serial bridge is not ready to answer in the first
 // moments after this controller boots), then the menu rebuilds once from
@@ -546,10 +557,15 @@ void loop()
 
             if (!jog.isActive())
             {
-                // The exit long-press: back into the menu once the button
-                // is released, at the position it had.
+                // The exit long-press: the menu shows at once (drawn, not
+                // live - the button is still held) and becomes live on
+                // release, at the position it had.
                 waitForSelectRelease = true;
                 reopenMenuOnRelease = true;
+                lcd->clear();
+                previewMenu();
+                lcd->display();
+                lastRender = millis();
             }
             else if (jogChanged || jog.activeAxis() != lastJogAxis)
             {
@@ -604,7 +620,10 @@ void loop()
                 }
             }
 
-            if (!menuNav->isActive() && lastRender + 250 < millis())
+            // The screen does not change under a press that closed something
+            // (waitForSelectRelease): between the jog exit and the release
+            // this repaint would flash the idle screen over the menu.
+            if (!menuNav->isActive() && !waitForSelectRelease && lastRender + 250 < millis())
             {
                 // Keep the idle status screen fresh: piggyback on client
                 // :GX# pass-throughs and only send our own poll when none
