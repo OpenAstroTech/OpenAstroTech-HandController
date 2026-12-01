@@ -60,8 +60,16 @@ public:
         _longPressFired = false;
     }
 
-    // Activation emits nothing - the caller sends :XSM1# itself.
-    void setActive(bool active) { _active = active; }
+    // Activation emits nothing - the caller sends :XSM1# itself. A new
+    // session starts with clean press tracking: the release after an exit
+    // long-press is never seen (the controller is already inactive), so
+    // stale flags would swallow the next session's first click.
+    void setActive(bool active)
+    {
+        _active = active;
+        _wasDown = false;
+        _longPressFired = false;
+    }
     bool isActive() const { return _active; }
 
     char activeAxis() const { return _axis; }
@@ -215,13 +223,15 @@ private:
         return cmd;
     }
 
-    bool _active;
-    char _axis;
-    int _raRung;
-    int _decRung;
-    const char* _pending[4];
-    uint8_t _pendingCount;
-    uint8_t _pendingNext;
-    bool _wasDown;
-    bool _longPressFired;
+    // Initialised in place so a never-begin()ed controller (the firmware's
+    // global) is a valid idle state: RA active, both axes stopped.
+    bool _active = false;
+    char _axis = 'R';
+    int _raRung = 0;
+    int _decRung = 0;
+    const char* _pending[4] = {nullptr, nullptr, nullptr, nullptr};
+    uint8_t _pendingCount = 0;
+    uint8_t _pendingNext = 0;
+    bool _wasDown = false;
+    bool _longPressFired = false;
 };

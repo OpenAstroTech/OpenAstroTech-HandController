@@ -12,6 +12,7 @@
 #include "MenuCommands.hpp"
 #include "MenuDefinition.hpp"
 #include "JogController.hpp"
+#include "JogInputAdapter.hpp"
 #include "StatusRefresher.hpp"
 #include "Menu/MenuNavigator.hpp"
 #include "Menu/MenuParser.hpp"
@@ -53,58 +54,23 @@ static TargetState menuTargetState;
 static SetupState menuSetupState;
 
 // Jog mode: the dial is a speed throttle (JogController), the encoder is
-// adapted to the narrow input surface the state machine needs.
+// adapted to the narrow input surface the state machine needs
+// (JogInputAdapter.hpp, host-tested).
 static JogController jog;
+static RotaryAsJogInput<RotaryEncoder> rotaryAsJog;
 
-class RotaryAsJogInput : public JogInput
+// Opens the menu and draws it at once. MenuNavigator::update() only reports
+// a redraw when input moved something, so without this the screen would keep
+// showing the previous content (status screen, or the jog screen after the
+// exit long-press) until the dial turned - which read as "jog won't exit".
+static void openMenu()
 {
-public:
-    void begin(RotaryEncoder* encoder) { _encoder = encoder; }
-
-    // Re-syncs the edge tracking when a jog session starts, so a press that
-    // is already down (the menu click that opened jog) does not produce a
-    // phantom click, and latched detents from menu navigation are dropped.
-    void beginSession()
-    {
-        _selectWasDown = _encoder != nullptr && _encoder->isSelectPressed();
-        if (_encoder != nullptr)
-        {
-            while (_encoder->isUpPressed()) {}
-            while (_encoder->isDownPressed()) {}
-        }
-    }
-
-    bool upPulse() override { return _encoder != nullptr && _encoder->isUpPressed(); }
-    bool downPulse() override { return _encoder != nullptr && _encoder->isDownPressed(); }
-
-    bool selectDown() override
-    {
-        const bool down = _encoder != nullptr && _encoder->isSelectPressed();
-        const bool edge = down && !_selectWasDown;
-        _selectWasDown = down;
-        return edge;
-    }
-
-    bool selectUp() override
-    {
-        const bool down = _encoder != nullptr && _encoder->isSelectPressed();
-        const bool edge = !down && _selectWasDown;
-        _selectWasDown = down;
-        return edge;
-    }
-
-    unsigned long selectHeldMs(unsigned long now) override
-    {
-        (void) now;
-        return _encoder != nullptr ? _encoder->getSelectPressDuration() : 0;
-    }
-
-private:
-    RotaryEncoder* _encoder = nullptr;
-    bool _selectWasDown = false;
-};
-
-static RotaryAsJogInput rotaryAsJog;
+    menuNav->setActive(true);
+    lcd->clear();
+    menuNav->render();
+    lcd->display();
+    lastRender = millis();
+}
 
 // Hardware profile flow: the :XGM# query retries every 2 s until the mount
 // answers (its USB-serial bridge is not ready to answer in the first
@@ -616,11 +582,11 @@ void loop()
                 if (reopenMenuOnRelease)
                 {
                     reopenMenuOnRelease = false;
-                    menuNav->setActive(true);
+                    openMenu();
                 }
                 else if (idlePressStart != 0 && !idleStopSent)
                 {
-                    menuNav->setActive(true);
+                    openMenu();
                 }
                 idlePressStart = 0;
                 idleStopSent = false;

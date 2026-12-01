@@ -206,6 +206,49 @@ void test_inactive_tick_yields_nullptr()
     TEST_ASSERT_FALSE(jog.isActive());
 }
 
+// A controller that was never begin()ed (the firmware's global) must still
+// start on RA, stopped and inactive - not on whatever zero/garbage the
+// members hold. The stack is dirtied first so uninitialized members show.
+void test_uninitialized_controller_starts_on_ra_stopped()
+{
+    {
+        char dirty[sizeof(JogController)];
+        memset(dirty, 0xA5, sizeof(dirty));
+    }
+    JogController jog;
+    TEST_ASSERT_EQUAL('R', jog.activeAxis());
+    TEST_ASSERT_FALSE(jog.isMoving());
+    TEST_ASSERT_FALSE(jog.isActive());
+}
+
+// The press state must not leak across sessions: the release after an exit
+// long-press is never seen (the controller is inactive), so a session that
+// starts with the stale flags would swallow its first click and refuse its
+// first long press.
+void test_new_session_forgets_the_previous_press()
+{
+    JogController jog;
+    jog.begin();
+    jog.setActive(true);
+    FakeJogInput in;
+    in.selectDownFlag = true;
+    drain(jog, in);
+    in.heldFor = 800;
+    drain(jog, in);  // exit long-press; its release never reaches tick()
+    TEST_ASSERT_FALSE(jog.isActive());
+
+    jog.setActive(true);  // the next session
+    click(in);
+    drain(jog, in);
+    TEST_ASSERT_EQUAL('D', jog.activeAxis());
+
+    in.selectDownFlag = true;
+    drain(jog, in);
+    in.heldFor = 800;
+    drain(jog, in);
+    TEST_ASSERT_FALSE(jog.isActive());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -216,5 +259,7 @@ int main()
     RUN_TEST(test_long_press_exits_once_and_consumes_the_press);
     RUN_TEST(test_rungs_clamp_at_ladder_ends);
     RUN_TEST(test_inactive_tick_yields_nullptr);
+    RUN_TEST(test_uninitialized_controller_starts_on_ra_stopped);
+    RUN_TEST(test_new_session_forgets_the_previous_press);
     return UNITY_END();
 }
