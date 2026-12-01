@@ -330,10 +330,11 @@ void test_guide_pulse_does_not_hold_up_the_next_command()
     TEST_ASSERT_EQUAL_STRING(":Mgn0200#:GVN#", mount.written.c_str());
 }
 
-// The Setup menu's poll commands - :GH# (hour angle), :GL# (local time),
+// The Setup menu's poll commands - :XGH# (hour angle: an X-family command in
+// this firmware, which answers :GH# with nothing at all), :GL# (local time),
 // :GC# (date), :GG# (UTC offset) - are cached for both sources so the
 // menu's editors can follow the mount; the timestamp lets it notice a
-// fresh reply. (:GM# is the site name in this firmware, not a poll.)
+// fresh reply. (:GM# is the site name, not a poll.)
 static const char* BENCH_GH_REPLY = "091523#";
 
 void test_controller_poll_reply_is_cached()
@@ -342,7 +343,7 @@ void test_controller_poll_reply_is_cached()
     TEST_ASSERT_EQUAL_STRING("", controller->getPollReply("GH").c_str());
     TEST_ASSERT_EQUAL_INT(0, controller->getPollReplyTime("GH"));
 
-    queue->enqueue(new MessageJob(":GH#", JobSource::FromController));
+    queue->enqueue(new MessageJob(":XGH#", JobSource::FromController));
     tick();
     fake_millis = 5000;
     mount.feed(BENCH_GH_REPLY);
@@ -384,17 +385,20 @@ void test_date_and_utc_offset_polls_are_cached()
     TEST_ASSERT_EQUAL_STRING("-08#", controller->getPollReply("GG").c_str());
 }
 
-void test_site_name_is_not_a_poll()
+void test_site_name_and_bare_gh_are_not_polls()
 {
     resetPipeline();
     queue->enqueue(new MessageJob(":GM#", JobSource::FromClient));
     tick();
     mount.feed("Home#");
     tick();
+    queue->enqueue(new MessageJob(":GH#", JobSource::FromController));  // the mount answers nothing
+    tick();
 
     TEST_ASSERT_EQUAL_STRING("Home#", Serial.output.c_str());
     TEST_ASSERT_EQUAL_STRING("", controller->getPollReply("GM").c_str());
     TEST_ASSERT_EQUAL_INT(0, controller->getPollReplyTime("GM"));
+    TEST_ASSERT_EQUAL_STRING("", controller->getPollReply("GH").c_str());
 }
 
 int main()
@@ -412,7 +416,7 @@ int main()
     RUN_TEST(test_controller_poll_reply_is_cached);
     RUN_TEST(test_client_poll_passthrough_is_cached_too);
     RUN_TEST(test_date_and_utc_offset_polls_are_cached);
-    RUN_TEST(test_site_name_is_not_a_poll);
+    RUN_TEST(test_site_name_and_bare_gh_are_not_polls);
     RUN_TEST(test_stale_mount_bytes_are_discarded_while_idle);
     RUN_TEST(test_late_reply_after_timeout_does_not_poison_next_job);
     RUN_TEST(test_unlisted_command_waits_for_and_forwards_its_reply);

@@ -15,13 +15,14 @@ const unsigned long REPLY_TIMEOUT_MS = 2000;
 // or answers with nothing - must not cost the full timeout.
 const unsigned long NO_ANSWER_SILENCE_MS = 300;
 
-// The Setup menu's poll commands and the cache key (the two letters after
-// the colon) their replies are stored under: :GH# hour angle, :GL# local
-// time, :GC# date, :GG# UTC offset. Returns nullptr for anything else -
-// note :GM# is the site name in this firmware, not a time.
+// The Setup menu's poll commands and the cache key (two letters) their
+// replies are stored under: :XGH# hour angle (an X-family command in this
+// firmware - :GH# is not implemented and draws no reply at all), :GL#
+// local time, :GC# date, :GG# UTC offset. Returns nullptr for anything
+// else - note :GM# is the site name, not a time.
 inline const char* pollKeyFor(const String& command)
 {
-    if (command.startsWith(":GH")) return "GH";
+    if (command.startsWith(":XGH")) return "GH";
     if (command.startsWith(":GL")) return "GL";
     if (command.startsWith(":GC")) return "GC";
     if (command.startsWith(":GG")) return "GG";

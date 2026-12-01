@@ -65,7 +65,7 @@ static const struct SetupPoll
     uint16_t firstEditor;    // the form's editor item ids, inclusive
     uint16_t lastEditor;
 } SETUP_POLLS[] = {
-    {":GH#", "GH", SETUP_FORM_HA,   ID_SETUP_HA_HOURS,   ID_SETUP_HA_MINUTES},
+    {":XGH#", "GH", SETUP_FORM_HA,   ID_SETUP_HA_HOURS,   ID_SETUP_HA_MINUTES},
     {":GL#", "GL", SETUP_FORM_TIME, ID_SETUP_TIME_HOURS, ID_SETUP_TIME_SECONDS},
     {":GC#", "GC", SETUP_FORM_DATE, ID_SETUP_DATE_MONTH, ID_SETUP_DATE_YEAR},
     {":GG#", "GG", SETUP_FORM_UTC,  ID_SETUP_UTC,        ID_SETUP_UTC},

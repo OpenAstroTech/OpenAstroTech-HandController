@@ -424,7 +424,7 @@ inline void markFormStored(SetupState* state, uint8_t form)
 // partial or non-numeric reply (the mount answers a command it does not
 // understand with one character). Terminators are optional.
 
-// :GH# - hour angle, compact HHMMSS.
+// :XGH# - hour angle, compact HHMMSS.
 inline bool parseHaReply(const char* reply, uint8_t* hours, uint8_t* minutes)
 {
     if (reply == nullptr || hours == nullptr || minutes == nullptr
