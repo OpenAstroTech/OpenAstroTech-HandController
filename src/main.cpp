@@ -401,9 +401,9 @@ static void renderJogScreen()
     char line[30];
     snprintf(line, sizeof(line), "JOG  %s", jog.activeAxis() == 'R' ? "RA" : "DEC");
     lcd->drawString(0, 0, line);
-    snprintf(line, sizeof(line), "%s RA  %+.2f deg/s", jog.activeAxis() == 'R' ? ">" : " ", jog.raSpeed());
+    snprintf(line, sizeof(line), "%s RA  %+.3f deg/s", jog.activeAxis() == 'R' ? ">" : " ", jog.raSpeed());
     lcd->drawString(1, 14, line);
-    snprintf(line, sizeof(line), "%s DEC %+.2f deg/s", jog.activeAxis() == 'D' ? ">" : " ", jog.decSpeed());
+    snprintf(line, sizeof(line), "%s DEC %+.3f deg/s", jog.activeAxis() == 'D' ? ">" : " ", jog.decSpeed());
     lcd->drawString(1, 24, line);
     lcd->setCurrentFont(Bitmap3x5);
     lcd->getDisplayDevice()->drawString(0, 59, "CLICK STOP/TURN  HOLD EXIT");

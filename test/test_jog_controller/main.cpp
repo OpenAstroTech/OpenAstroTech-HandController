@@ -8,6 +8,7 @@
 #include <unity.h>
 
 #include "JogController.hpp"
+#include <stdlib.h>
 #include <string.h>
 
 // Scriptable input: set the flags, then tick.
@@ -79,12 +80,12 @@ void test_dial_throttles_active_axis_through_ladder()
     FakeJogInput in;
 
     in.upPulseFlag = true;
-    TEST_ASSERT_EQUAL_STRING(":XSX0.020#", jog.tick(&in, 1000));
+    TEST_ASSERT_EQUAL_STRING(":XSX0.010#", jog.tick(&in, 1000));
     in.upPulseFlag = true;
-    TEST_ASSERT_EQUAL_STRING(":XSX0.050#", jog.tick(&in, 1000));
+    TEST_ASSERT_EQUAL_STRING(":XSX0.013#", jog.tick(&in, 1000));
     in.upPulseFlag = true;
-    TEST_ASSERT_EQUAL_STRING(":XSX0.100#", jog.tick(&in, 1000));
-    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0.1f, jog.raSpeed());
+    TEST_ASSERT_EQUAL_STRING(":XSX0.016#", jog.tick(&in, 1000));
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0.016f, jog.raSpeed());
     TEST_ASSERT_TRUE(jog.isMoving());
     TEST_ASSERT_EQUAL_INT(0, strlen(drain(jog, in).c_str()));
 }
@@ -101,8 +102,28 @@ void test_down_pulse_crosses_zero_into_reverse()
     in.downPulseFlag = true;
     TEST_ASSERT_EQUAL_STRING(":XSX0.000#", jog.tick(&in, 1000));
     in.downPulseFlag = true;
-    TEST_ASSERT_EQUAL_STRING(":XSX-0.020#", jog.tick(&in, 1000));
-    TEST_ASSERT_FLOAT_WITHIN(0.0001f, -0.02f, jog.raSpeed());
+    TEST_ASSERT_EQUAL_STRING(":XSX-0.010#", jog.tick(&in, 1000));
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, -0.01f, jog.raSpeed());
+}
+
+// The encoder has ~20 detents per revolution: one turn should span the
+// whole ladder, with no step larger than ~1.35x and the command strings
+// agreeing with the float values (the screen shows what the mount gets).
+void test_ladder_spans_about_one_revolution_in_fine_steps()
+{
+    TEST_ASSERT_GREATER_OR_EQUAL_INT(20, JOG_LADDER_STEPS);
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0.01f, JOG_LADDER[0]);
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 2.0f, JOG_LADDER[JOG_LADDER_STEPS - 1]);
+    for (int i = 1; i < JOG_LADDER_STEPS; i++)
+    {
+        const float ratio = JOG_LADDER[i] / JOG_LADDER[i - 1];
+        TEST_ASSERT_GREATER_THAN_FLOAT(1.0f, ratio);
+        TEST_ASSERT_LESS_OR_EQUAL_FLOAT(1.35f, ratio);
+    }
+    for (int i = 0; i < JOG_LADDER_STEPS; i++)
+    {
+        TEST_ASSERT_FLOAT_WITHIN(0.0005f, JOG_LADDER[i], (float) strtod(JOG_LADDER_STR[i], nullptr));
+    }
 }
 
 void test_click_while_moving_stops_both()
@@ -120,11 +141,11 @@ void test_click_while_moving_stops_both()
     click(in);
     drain(jog, in);  // toggles to DEC, no commands
     in.upPulseFlag = true;
-    drain(jog, in);  // :XSY0.020#
+    drain(jog, in);  // :XSY0.010#
     click(in);
     drain(jog, in);  // toggles to RA
     in.upPulseFlag = true;
-    drain(jog, in);  // :XSX0.020#
+    drain(jog, in);  // :XSX0.016#
     TEST_ASSERT_TRUE(jog.isMoving());
 
     click(in);
@@ -186,7 +207,7 @@ void test_rungs_clamp_at_ladder_ends()
     FakeJogInput in;
 
     String last;
-    for (int i = 0; i < 10; i++)
+    for (int i = 0; i < 40; i++)
     {
         in.upPulseFlag = true;
         last = drain(jog, in);
@@ -254,6 +275,7 @@ int main()
     UNITY_BEGIN();
     RUN_TEST(test_dial_throttles_active_axis_through_ladder);
     RUN_TEST(test_down_pulse_crosses_zero_into_reverse);
+    RUN_TEST(test_ladder_spans_about_one_revolution_in_fine_steps);
     RUN_TEST(test_click_while_moving_stops_both);
     RUN_TEST(test_click_while_stopped_toggles_axis);
     RUN_TEST(test_long_press_exits_once_and_consumes_the_press);

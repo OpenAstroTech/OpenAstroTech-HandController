@@ -86,7 +86,7 @@ void test_click_while_moving_stops_both_axes()
 {
     startSession();
     encoder.detents = 1;  // one rung up on RA
-    TEST_ASSERT_EQUAL_STRING(":XSX0.020#", tick().c_str());
+    TEST_ASSERT_EQUAL_STRING(":XSX0.010#", tick().c_str());
     TEST_ASSERT_TRUE(jog.isMoving());
 
     TEST_ASSERT_EQUAL_STRING(":XSX0.000#:XSY0.000#", click().c_str());
@@ -129,7 +129,7 @@ void test_detents_latched_before_the_session_are_dropped()
     TEST_ASSERT_EQUAL_STRING("", tick().c_str());
 
     encoder.detents = 1;
-    TEST_ASSERT_EQUAL_STRING(":XSX0.020#", tick().c_str());
+    TEST_ASSERT_EQUAL_STRING(":XSX0.010#", tick().c_str());
 }
 
 int main()

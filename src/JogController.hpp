@@ -22,13 +22,19 @@
 // Commands are NoReply and go through the ordinary job pipeline (spec:
 // single-writer pipeline kept).
 
-// The speed ladder in deg/s, slowest first. The first rungs are slow
-// enough for framing, the last fast enough to cross the sky.
-static const int JOG_LADDER_STEPS = 7;
+// The speed ladder in deg/s, slowest first: ten steps per decade (ratio
+// ~1.25, the 1 / 1.25 / 1.6 / 2 / 2.5 / 3.2 / 4 / 5 / 6.4 / 8 series) from
+// 0.010 for framing to the mount's practical maximum. The encoder has about
+// 20 detents per revolution, so one turn spans nearly the whole ladder.
+static const int JOG_LADDER_STEPS = 24;
 static const char* const JOG_LADDER_STR[JOG_LADDER_STEPS] = {
-    "0.020", "0.050", "0.100", "0.250", "0.500", "1.000", "2.000"};
+    "0.010", "0.013", "0.016", "0.020", "0.025", "0.032", "0.040", "0.050",
+    "0.064", "0.080", "0.100", "0.125", "0.160", "0.200", "0.250", "0.320",
+    "0.400", "0.500", "0.640", "0.800", "1.000", "1.250", "1.600", "2.000"};
 static const float JOG_LADDER[JOG_LADDER_STEPS] = {
-    0.02f, 0.05f, 0.1f, 0.25f, 0.5f, 1.0f, 2.0f};
+    0.010f, 0.013f, 0.016f, 0.020f, 0.025f, 0.032f, 0.040f, 0.050f,
+    0.064f, 0.080f, 0.100f, 0.125f, 0.160f, 0.200f, 0.250f, 0.320f,
+    0.400f, 0.500f, 0.640f, 0.800f, 1.000f, 1.250f, 1.600f, 2.000f};
 static const unsigned long JOG_LONG_PRESS_MS = 750;
 
 // The narrow input surface jog needs; main.cpp adapts the rotary encoder
