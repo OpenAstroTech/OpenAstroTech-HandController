@@ -52,6 +52,10 @@ Menu* menuRoot = nullptr;
 static Menu* targetMenu = nullptr;
 static Menu* setupMenu = nullptr;
 static Menu* lastCurrentMenu = nullptr;
+// The editor forms collect their values on-device until Slew or a Store
+// composes them into commands (the mount never receives a blind value).
+static TargetState menuTargetState;
+static SetupState menuSetupState;
 // The Setup menu's polls. While Setup is shown one command goes out per
 // SETUP_POLL_MS, round robin, so the pipeline sees one job a second rather
 // than four; entering the menu sends all four at once for a fresh
@@ -69,20 +73,34 @@ static const struct SetupPoll
     {":GL#", "GL", SETUP_FORM_TIME, ID_SETUP_TIME_HOURS, ID_SETUP_TIME_SECONDS},
     {":GC#", "GC", SETUP_FORM_DATE, ID_SETUP_DATE_MONTH, ID_SETUP_DATE_YEAR},
     {":GG#", "GG", SETUP_FORM_UTC,  ID_SETUP_UTC,        ID_SETUP_UTC},
+    {":Gt#", "Gt", SETUP_FORM_LAT,  ID_SETUP_LAT_DEGREES, ID_SETUP_LAT_SOUTH},
+    {":Gg#", "Gg", SETUP_FORM_LON,  ID_SETUP_LON_DEGREES, ID_SETUP_LON_EAST},
 };
 static const int SETUP_POLL_COUNT = sizeof(SETUP_POLLS) / sizeof(SETUP_POLLS[0]);
 static const unsigned long SETUP_POLL_MS = 1000;
 static int setupPollIndex = 0;
 static unsigned long lastPollRequestAt = 0;
-static long lastPollSyncAt[SETUP_POLL_COUNT] = {0, 0, 0, 0};
+static long lastPollSyncAt[SETUP_POLL_COUNT] = {0, 0, 0, 0, 0, 0};
+// Setup forms whose values arrived from the PC-to-mount stream since the
+// editors were last pushed from the state (bit mask of SetupForm).
+static uint8_t setupFormsFromStream = 0;
+
+// The PC-to-mount stream: remember what a client pushed (:St :Sg :SL :SC
+// :SG) for the Setup menu. The state is updated here and now; the editors
+// catch up when the Setup menu is shown.
+class SetupStreamObserver : public ClientCommandObserver
+{
+public:
+    void onClientCommand(const String& command) override
+    {
+        setupFormsFromStream |= applyClientSetupCommand(command.c_str(), &menuSetupState);
+    }
+};
+static SetupStreamObserver setupStreamObserver;
 StatusRefresher statusRefresher(controller);
 bool waitForSelectRelease = false;
 long lastRender = 0;
 
-// The editor forms collect their values on-device until Slew or a Store
-// composes them into commands (the mount never receives a blind value).
-static TargetState menuTargetState;
-static SetupState menuSetupState;
 
 // Jog mode: the dial is a speed throttle (JogController), the encoder is
 // adapted to the narrow input surface the state machine needs
@@ -95,6 +113,7 @@ static RotaryAsJogInput<RotaryEncoder> rotaryAsJog;
 // showing the previous content (status screen, or the jog screen after the
 // exit long-press) until the dial turned - which read as "jog won't exit".
 static void enqueueCommand(const char* command);
+static bool pushSetupEditors(uint8_t forms);
 
 // Seeds the Target editors and the pending target from the scope's cached
 // position. False - and nothing changed - when no :GX# reply is cached yet
@@ -135,6 +154,10 @@ static bool refreshFormsOnEntry()
             enqueueCommand(SETUP_POLLS[i].command);
         }
         lastPollRequestAt = millis();  // the round robin starts a tick later
+        // What the stream remembered (or an earlier visit showed) is on
+        // screen at once; the polls confirm or refresh it.
+        pushSetupEditors(0xFF);
+        setupFormsFromStream = 0;
     }
     return enteredTarget && !menuTargetState.edited && seedTargetFromScope();
 }
@@ -172,6 +195,22 @@ static bool applySetupPoll(int i)
             changed = parseUtcOffsetReply(text, &offset) && offset != now.utcOffset;
             if (changed) seedUtcState(&menuSetupState, offset);
             break;
+        case SETUP_FORM_LAT:
+        {
+            bool south = false;
+            changed = parseLatReply(text, &h, &m, &south)
+                      && (h != now.latDegrees || m != now.latMinutes || south != now.latSouth);
+            if (changed) seedLatState(&menuSetupState, h, m, south);
+            break;
+        }
+        case SETUP_FORM_LON:
+        {
+            bool east = false;
+            changed = parseLonReply(text, &h, &m, &east)
+                      && (h != now.lonDegrees || m != now.lonMinutes || east != now.lonEast);
+            if (changed) seedLonState(&menuSetupState, h, m, east);
+            break;
+        }
         default:
             break;
     }
@@ -179,15 +218,32 @@ static bool applySetupPoll(int i)
     {
         return false;
     }
+    pushSetupEditors(SETUP_POLLS[i].form);
+    return true;
+}
+
+// Writes the state's values into the editors of the given forms (a
+// SetupForm bit mask); returns true if any editor was written.
+static bool pushSetupEditors(uint8_t forms)
+{
+    bool pushed = false;
     char buf[8];
-    for (uint16_t id = SETUP_POLLS[i].firstEditor; id <= SETUP_POLLS[i].lastEditor; id++)
+    for (int i = 0; i < SETUP_POLL_COUNT; i++)
     {
-        if (setupEditorValue(&menuSetupState, id, buf, sizeof(buf)))
+        if ((SETUP_POLLS[i].form & forms) == 0)
         {
-            menuRoot->setItemValueById(id, buf);
+            continue;
+        }
+        for (uint16_t id = SETUP_POLLS[i].firstEditor; id <= SETUP_POLLS[i].lastEditor; id++)
+        {
+            if (setupEditorValue(&menuSetupState, id, buf, sizeof(buf)))
+            {
+                menuRoot->setItemValueById(id, buf);
+                pushed = true;
+            }
         }
     }
-    return true;
+    return pushed;
 }
 
 // While the Setup menu is shown, keep its editors on the mount's values:
@@ -209,6 +265,13 @@ static bool syncSetupEditors()
         lastPollRequestAt = millis();
     }
     bool changed = false;
+    // Values a client pushed since the editors were last written.
+    if (setupFormsFromStream != 0 && !menuNav->isEditing())
+    {
+        pushSetupEditors(setupFormsFromStream);
+        setupFormsFromStream = 0;
+        changed = true;
+    }
     for (int i = 0; i < SETUP_POLL_COUNT; i++)
     {
         if (isFormEdited(&menuSetupState, SETUP_POLLS[i].form)
@@ -490,6 +553,14 @@ static void onMenuActivity(const char* payload)
         enqueueCommand(buf);
         markFormStored(&menuSetupState, SETUP_FORM_UTC);
     }
+    else if (id == ID_SETUP_LOCATION_STORE)
+    {
+        composeLatitudeCommand(&menuSetupState, buf, sizeof(buf));
+        enqueueCommand(buf);
+        composeLongitudeCommand(&menuSetupState, buf, sizeof(buf));
+        enqueueCommand(buf);
+        markFormStored(&menuSetupState, SETUP_FORM_LAT | SETUP_FORM_LON);
+    }
 }
 
 // Idle screen while the menu is closed: the mount's own InfoDisplay
@@ -659,6 +730,7 @@ void setup()
 
     rotaryInput = new RotaryEncoder(ROTARY_ENCODER_CLK_PIN, ROTARY_ENCODER_DT_PIN, ROTARY_ENCODER_SW_PIN);
     rotaryAsJog.begin(rotaryInput);
+    pipeline->setClientCommandObserver(&setupStreamObserver);  // remember what a client pushes
 
     // The menu is built before the hardware profile is known: full tree.
     // When the mount answers :XGM#, the loop rebuilds it gated.

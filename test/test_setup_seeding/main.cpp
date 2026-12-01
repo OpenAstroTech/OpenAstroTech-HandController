@@ -156,6 +156,80 @@ void test_edits_are_kept_per_form_until_stored()
     TEST_ASSERT_FALSE(updateSetupState(&state, ID_SETUP_TIME_STORE, "1"));
 }
 
+// -- location ----------------------------------------------------------------
+
+// :Gt# - latitude, sDD*MM ('-' is south).
+void test_parse_lat_reply()
+{
+    uint8_t degrees = 0;
+    uint8_t minutes = 0;
+    bool south = true;
+    TEST_ASSERT_TRUE(parseLatReply("+48*07#", &degrees, &minutes, &south));
+    TEST_ASSERT_EQUAL_UINT8(48, degrees);
+    TEST_ASSERT_EQUAL_UINT8(7, minutes);
+    TEST_ASSERT_FALSE(south);
+    TEST_ASSERT_TRUE(parseLatReply("-33*52#", &degrees, &minutes, &south));
+    TEST_ASSERT_EQUAL_UINT8(33, degrees);
+    TEST_ASSERT_TRUE(south);
+
+    TEST_ASSERT_FALSE(parseLatReply("48*07#", &degrees, &minutes, &south));  // sign mandatory
+    TEST_ASSERT_FALSE(parseLatReply("+4807#", &degrees, &minutes, &south));
+    TEST_ASSERT_FALSE(parseLatReply("0", &degrees, &minutes, &south));
+    TEST_ASSERT_EQUAL_UINT8(33, degrees);
+}
+
+// :Gg# - longitude, sDDD*MM in Meade's east-negative convention: '+' is
+// west (Greenwich reads positive), '-' is east.
+void test_parse_lon_reply()
+{
+    uint8_t degrees = 0;
+    uint8_t minutes = 0;
+    bool east = false;
+    TEST_ASSERT_TRUE(parseLonReply("-076*30#", &degrees, &minutes, &east));
+    TEST_ASSERT_EQUAL_UINT8(76, degrees);
+    TEST_ASSERT_EQUAL_UINT8(30, minutes);
+    TEST_ASSERT_TRUE(east);
+    TEST_ASSERT_TRUE(parseLonReply("+076*30#", &degrees, &minutes, &east));
+    TEST_ASSERT_FALSE(east);
+    TEST_ASSERT_TRUE(parseLonReply("+000*00#", &degrees, &minutes, &east));
+    TEST_ASSERT_EQUAL_UINT8(0, degrees);
+    TEST_ASSERT_FALSE(east);
+
+    TEST_ASSERT_FALSE(parseLonReply("076*30#", &degrees, &minutes, &east));
+    TEST_ASSERT_FALSE(parseLonReply("-07630#", &degrees, &minutes, &east));
+    TEST_ASSERT_FALSE(parseLonReply("0", &degrees, &minutes, &east));
+    TEST_ASSERT_EQUAL_UINT8(0, degrees);
+}
+
+void test_location_editor_values_follow_the_state()
+{
+    SetupState state;
+    initSetupState(&state);
+    seedLatState(&state, 48, 7, false);
+    seedLonState(&state, 76, 30, true);
+    char buf[8];
+    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_LAT_DEGREES, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("48", buf);
+    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_LAT_MINUTES, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("7", buf);
+    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_LAT_SOUTH, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("OFF", buf);
+    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_LON_DEGREES, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("76", buf);
+    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_LON_EAST, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("ON", buf);
+    TEST_ASSERT_FALSE(setupEditorValue(&state, ID_SETUP_LOCATION_STORE, buf, sizeof(buf)));
+
+    // The toggles edit like the other editors and mark their own form.
+    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_LAT_SOUTH, "ON"));
+    TEST_ASSERT_TRUE(state.latSouth);
+    TEST_ASSERT_TRUE(isFormEdited(&state, SETUP_FORM_LAT));
+    TEST_ASSERT_FALSE(isFormEdited(&state, SETUP_FORM_LON));
+    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_LON_EAST, "OFF"));
+    TEST_ASSERT_FALSE(state.lonEast);
+    TEST_ASSERT_TRUE(isFormEdited(&state, SETUP_FORM_LON));
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -166,5 +240,8 @@ int main()
     RUN_TEST(test_parse_utc_offset_reply);
     RUN_TEST(test_setup_editor_values_follow_the_state);
     RUN_TEST(test_edits_are_kept_per_form_until_stored);
+    RUN_TEST(test_parse_lat_reply);
+    RUN_TEST(test_parse_lon_reply);
+    RUN_TEST(test_location_editor_values_follow_the_state);
     return UNITY_END();
 }

@@ -25,7 +25,7 @@ class Controller {
     String _lastGX;
     long _lastGXTime = 0;
     String _lastXGM;
-    PollReply _pollReplies[4] = {{"GH", "", 0}, {"GL", "", 0}, {"GC", "", 0}, {"GG", "", 0}};
+    PollReply _pollReplies[6] = {{"GH", "", 0}, {"GL", "", 0}, {"GC", "", 0}, {"GG", "", 0}, {"Gt", "", 0}, {"Gg", "", 0}};
     String _commandReply;
     ControllerState _status;
     IInputDevice* _inputDevice;

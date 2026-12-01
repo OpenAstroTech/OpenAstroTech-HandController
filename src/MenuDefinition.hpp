@@ -163,7 +163,14 @@ inline String buildMenuDef(const char* xgm)
         "    IntegerRanged, 422, \"Seconds\", 0, 59\n"
         "    Action, 423, \"Store time\"\n"
         "    IntegerRanged, 430, \"UTC offset\", -12, 12\n"
-        "    Action, 431, \"Store UTC\"\n");
+        "    Action, 431, \"Store UTC\"\n"
+        "    IntegerRanged, 440, \"Lat degrees\", 0, 90\n"
+        "    IntegerRanged, 441, \"Lat minutes\", 0, 59\n"
+        "    Toggle, 442, \"Lat south\"\n"
+        "    IntegerRanged, 450, \"Lon degrees\", 0, 180\n"
+        "    IntegerRanged, 451, \"Lon minutes\", 0, 59\n"
+        "    Toggle, 452, \"Lon east\"\n"
+        "    Action, 443, \"Store location\"\n");
 
     if (hasFoc)
     {

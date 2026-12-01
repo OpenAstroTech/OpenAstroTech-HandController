@@ -60,6 +60,13 @@ enum MenuCommandId : uint16_t
     ID_SETUP_TIME_STORE = 423,
     ID_SETUP_UTC = 430,
     ID_SETUP_UTC_STORE = 431,
+    ID_SETUP_LAT_DEGREES = 440,
+    ID_SETUP_LAT_MINUTES = 441,
+    ID_SETUP_LAT_SOUTH = 442,
+    ID_SETUP_LOCATION_STORE = 443,  // composes :St# and :Sg#
+    ID_SETUP_LON_DEGREES = 450,
+    ID_SETUP_LON_MINUTES = 451,
+    ID_SETUP_LON_EAST = 452,
     ID_SUB_FOCUS = 50,
     ID_FOCUS_IN = 500,
     ID_FOCUS_OUT = 501,
@@ -99,13 +106,16 @@ enum SetupForm
     SETUP_FORM_HA   = 1,
     SETUP_FORM_DATE = 2,
     SETUP_FORM_TIME = 4,
-    SETUP_FORM_UTC  = 8
+    SETUP_FORM_UTC  = 8,
+    SETUP_FORM_LAT  = 16,
+    SETUP_FORM_LON  = 32
 };
 
-// The Setup forms' editor state (HA, date, time, UTC offset), updated from
-// each item's confirm. `editedForms` has a form's bit set from a confirmed
-// edit until markFormStored(): while set, that form's editors keep the
-// user's values instead of following the mount.
+// The Setup forms' editor state (HA, date, time, UTC offset, site
+// location), updated from each item's confirm and from the PC-to-mount
+// stream (applyClientSetupCommand). `editedForms` has a form's bit set
+// from a confirmed edit until markFormStored(): while set, that form's
+// editors keep the user's values instead of following the mount.
 struct SetupState
 {
     uint8_t haHours;
@@ -118,6 +128,12 @@ struct SetupState
     uint8_t timeMinutes;
     uint8_t timeSeconds;
     int utcOffset;
+    uint8_t latDegrees;
+    uint8_t latMinutes;
+    bool latSouth;
+    uint8_t lonDegrees;
+    uint8_t lonMinutes;
+    bool lonEast;       // the menu speaks east/west; Meade's :Sg/:Gg are east-negative
 };
 
 // Maps a menu item id to the single LX200 command the mount should
@@ -401,6 +417,12 @@ inline uint8_t setupFormForEditor(uint16_t id)
         case ID_SETUP_TIME_MINUTES:
         case ID_SETUP_TIME_SECONDS: return SETUP_FORM_TIME;
         case ID_SETUP_UTC:          return SETUP_FORM_UTC;
+        case ID_SETUP_LAT_DEGREES:
+        case ID_SETUP_LAT_MINUTES:
+        case ID_SETUP_LAT_SOUTH:    return SETUP_FORM_LAT;
+        case ID_SETUP_LON_DEGREES:
+        case ID_SETUP_LON_MINUTES:
+        case ID_SETUP_LON_EAST:     return SETUP_FORM_LON;
         default:                    return SETUP_FORM_NONE;
     }
 }
@@ -532,6 +554,63 @@ inline void seedUtcState(SetupState* state, int offset)
     markFormStored(state, SETUP_FORM_UTC);
 }
 
+// -- location: the menu speaks north/south and east/west; Meade's longitude
+// is east-negative ('+' is west, and Greenwich reads positive).
+
+// :Gt# - latitude, sDD*MM ('-' is south).
+inline bool parseLatReply(const char* reply, uint8_t* degrees, uint8_t* minutes, bool* south)
+{
+    if (reply == nullptr || degrees == nullptr || minutes == nullptr || south == nullptr
+        || strlen(reply) < 6 || (reply[0] != '+' && reply[0] != '-')
+        || !allDigits(reply + 1, 2) || (reply[3] != '*' && reply[3] != ':') || !allDigits(reply + 4, 2))
+    {
+        return false;
+    }
+    *degrees = twoDigits(reply + 1);
+    *minutes = twoDigits(reply + 4);
+    *south = (reply[0] == '-');
+    return true;
+}
+
+// :Gg# - longitude, sDDD*MM ('-' is east).
+inline bool parseLonReply(const char* reply, uint8_t* degrees, uint8_t* minutes, bool* east)
+{
+    if (reply == nullptr || degrees == nullptr || minutes == nullptr || east == nullptr
+        || strlen(reply) < 7 || (reply[0] != '+' && reply[0] != '-')
+        || !allDigits(reply + 1, 3) || (reply[4] != '*' && reply[4] != ':') || !allDigits(reply + 5, 2))
+    {
+        return false;
+    }
+    *degrees = (uint8_t) (twoDigits(reply + 1) * 10 + (reply[3] - '0'));
+    *minutes = twoDigits(reply + 5);
+    *east = (reply[0] == '-');
+    return true;
+}
+
+inline void seedLatState(SetupState* state, uint8_t degrees, uint8_t minutes, bool south)
+{
+    if (state == nullptr)
+    {
+        return;
+    }
+    state->latDegrees = degrees;
+    state->latMinutes = minutes;
+    state->latSouth = south;
+    markFormStored(state, SETUP_FORM_LAT);
+}
+
+inline void seedLonState(SetupState* state, uint8_t degrees, uint8_t minutes, bool east)
+{
+    if (state == nullptr)
+    {
+        return;
+    }
+    state->lonDegrees = degrees;
+    state->lonMinutes = minutes;
+    state->lonEast = east;
+    markFormStored(state, SETUP_FORM_LON);
+}
+
 // Formats a Setup editor's value string (as Menu::setItemValueById takes
 // it); returns false for ids that are not Setup editors.
 inline bool setupEditorValue(const SetupState* state, uint16_t id, char* out, size_t outSize)
@@ -551,6 +630,12 @@ inline bool setupEditorValue(const SetupState* state, uint16_t id, char* out, si
         case ID_SETUP_TIME_MINUTES: snprintf(out, outSize, "%u", state->timeMinutes); return true;
         case ID_SETUP_TIME_SECONDS: snprintf(out, outSize, "%u", state->timeSeconds); return true;
         case ID_SETUP_UTC:          snprintf(out, outSize, "%d", state->utcOffset); return true;
+        case ID_SETUP_LAT_DEGREES:  snprintf(out, outSize, "%u", state->latDegrees); return true;
+        case ID_SETUP_LAT_MINUTES:  snprintf(out, outSize, "%u", state->latMinutes); return true;
+        case ID_SETUP_LAT_SOUTH:    strncpy(out, state->latSouth ? "ON" : "OFF", outSize); out[outSize - 1] = '\0'; return true;
+        case ID_SETUP_LON_DEGREES:  snprintf(out, outSize, "%u", state->lonDegrees); return true;
+        case ID_SETUP_LON_MINUTES:  snprintf(out, outSize, "%u", state->lonMinutes); return true;
+        case ID_SETUP_LON_EAST:     strncpy(out, state->lonEast ? "ON" : "OFF", outSize); out[outSize - 1] = '\0'; return true;
         default: return false;
     }
 }
@@ -576,6 +661,12 @@ inline bool updateSetupState(SetupState* state, uint16_t id, const char* value)
         case ID_SETUP_TIME_MINUTES: state->timeMinutes = (uint8_t) v; break;
         case ID_SETUP_TIME_SECONDS: state->timeSeconds = (uint8_t) v; break;
         case ID_SETUP_UTC:          state->utcOffset = (int) v; break;
+        case ID_SETUP_LAT_DEGREES:  state->latDegrees = (uint8_t) v; break;
+        case ID_SETUP_LAT_MINUTES:  state->latMinutes = (uint8_t) v; break;
+        case ID_SETUP_LAT_SOUTH:    state->latSouth = (strcmp(value, "ON") == 0); break;
+        case ID_SETUP_LON_DEGREES:  state->lonDegrees = (uint8_t) v; break;
+        case ID_SETUP_LON_MINUTES:  state->lonMinutes = (uint8_t) v; break;
+        case ID_SETUP_LON_EAST:     state->lonEast = (strcmp(value, "ON") == 0); break;
         default: return false;
     }
     state->editedForms |= setupFormForEditor(id);
@@ -622,6 +713,124 @@ inline void composeSgCommand(const SetupState* state, char* buf, size_t bufSize)
     snprintf(buf, bufSize, ":SG%c%u#",
              state->utcOffset < 0 ? '-' : '+',
              state->utcOffset < 0 ? (unsigned) (-state->utcOffset) : (unsigned) state->utcOffset);
+}
+
+// Site location, as the mount's Set parser reads it: :St[+-]DD*MM# ('-' is
+// south) and :Sg[+-]DDD*MM# in Meade's east-negative convention ('+' is
+// west, '-' is east).
+inline void composeLatitudeCommand(const SetupState* state, char* buf, size_t bufSize)
+{
+    snprintf(buf, bufSize, ":St%c%02u*%02u#", state->latSouth ? '-' : '+',
+             state->latDegrees, state->latMinutes);
+}
+
+inline void composeLongitudeCommand(const SetupState* state, char* buf, size_t bufSize)
+{
+    snprintf(buf, bufSize, ":Sg%c%03u*%02u#", state->lonEast ? '-' : '+',
+             state->lonDegrees, state->lonMinutes);
+}
+
+// Reads a run of at most maxDigits digits at p into out; returns the number
+// of digits consumed (0 when p does not start with a digit).
+inline int readDigits(const char* p, int maxDigits, int* out)
+{
+    int n = 0;
+    *out = 0;
+    while (n < maxDigits && p[n] >= '0' && p[n] <= '9')
+    {
+        *out = *out * 10 + (p[n] - '0');
+        n++;
+    }
+    return n;
+}
+
+// The stream monitor: recognises the Set commands that carry values the
+// Setup menu edits, among the commands a PC client sends through, and
+// writes them into the state the way the mount's parser reads them:
+//   :SLHH:MM:SS#   :SCMM/DD/YY#   :SG[+-]H[H]...#  (INDI sends "+7.0")
+//   :St[+-]DD*MM#  (':' also accepted as the separator)
+//   :Sg[+-]DDD*MM# (sign optional; east-negative, a full circle rejected)
+// A recognised Set returns its SetupForm bit and clears that form's edited
+// bit - the mount now holds the pushed value, so a pending HC edit of it is
+// superseded. Returns SETUP_FORM_NONE for anything else.
+inline uint8_t applyClientSetupCommand(const char* command, SetupState* state)
+{
+    if (command == nullptr || state == nullptr || command[0] != ':')
+    {
+        return SETUP_FORM_NONE;
+    }
+    const char* p = command + 1;
+    int sign = 0;
+    if (strncmp(p, "SL", 2) == 0)
+    {
+        int hh = 0, mm = 0, ss = 0;
+        p += 2;
+        int n = readDigits(p, 2, &hh);
+        if (n == 0 || p[n] != ':') return SETUP_FORM_NONE;
+        p += n + 1;
+        n = readDigits(p, 2, &mm);
+        if (n == 0 || p[n] != ':') return SETUP_FORM_NONE;
+        p += n + 1;
+        if (readDigits(p, 2, &ss) == 0) return SETUP_FORM_NONE;
+        seedTimeState(state, (uint8_t) hh, (uint8_t) mm, (uint8_t) ss);
+        return SETUP_FORM_TIME;
+    }
+    if (strncmp(p, "SC", 2) == 0)
+    {
+        int mo = 0, dd = 0, yy = 0;
+        p += 2;
+        int n = readDigits(p, 2, &mo);
+        if (n == 0 || p[n] != '/') return SETUP_FORM_NONE;
+        p += n + 1;
+        n = readDigits(p, 2, &dd);
+        if (n == 0 || p[n] != '/') return SETUP_FORM_NONE;
+        p += n + 1;
+        if (readDigits(p, 2, &yy) == 0) return SETUP_FORM_NONE;
+        seedDateState(state, (uint8_t) mo, (uint8_t) dd, (uint8_t) yy);
+        return SETUP_FORM_DATE;
+    }
+    if (strncmp(p, "SG", 2) == 0)
+    {
+        p += 2;
+        if (*p != '+' && *p != '-') return SETUP_FORM_NONE;
+        const bool negative = (*p++ == '-');
+        int hours = 0;
+        if (readDigits(p, 2, &hours) == 0) return SETUP_FORM_NONE;
+        seedUtcState(state, negative ? -hours : hours);
+        return SETUP_FORM_UTC;
+    }
+    if (strncmp(p, "St", 2) == 0 || strncmp(p, "Sg", 2) == 0)
+    {
+        const bool latitude = (p[1] == 't');
+        p += 2;
+        if (latitude)
+        {
+            if (*p != '+' && *p != '-') return SETUP_FORM_NONE;  // sign mandatory
+            sign = (*p++ == '-') ? -1 : 1;
+        }
+        else
+        {
+            sign = 1;
+            if (*p == '+' || *p == '-') sign = (*p++ == '-') ? -1 : 1;
+        }
+        int degrees = 0, minutes = 0;
+        const int degreeDigits = latitude ? 2 : 3;
+        const int n = readDigits(p, degreeDigits, &degrees);
+        if (n == 0) return SETUP_FORM_NONE;
+        p += n;
+        if (*p != '*' && *p != ':') return SETUP_FORM_NONE;
+        p++;
+        if (readDigits(p, 2, &minutes) == 0) return SETUP_FORM_NONE;
+        if (latitude)
+        {
+            seedLatState(state, (uint8_t) degrees, (uint8_t) minutes, sign < 0);
+            return SETUP_FORM_LAT;
+        }
+        if (degrees >= 360 || minutes >= 60) return SETUP_FORM_NONE;  // a full circle: the mount rejects it
+        seedLonState(state, (uint8_t) degrees, (uint8_t) minutes, sign < 0);
+        return SETUP_FORM_LON;
+    }
+    return SETUP_FORM_NONE;
 }
 
 // True when firing this id should also drop the user back to the idle

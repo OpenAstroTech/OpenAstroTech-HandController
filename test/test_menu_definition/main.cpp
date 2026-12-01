@@ -159,6 +159,20 @@ void test_def_parses_structurally()
     TEST_ASSERT_EQUAL_INT(9, submenus);
 }
 
+// The Setup menu edits the site location: latitude and longitude forms
+// with their hemisphere toggles and one Store action for both.
+void test_setup_edits_the_location()
+{
+    String def = buildMenuDef(nullptr);
+    TEST_ASSERT_TRUE(contains(def, "IntegerRanged, 440, \"Lat degrees\", 0, 90"));
+    TEST_ASSERT_TRUE(contains(def, "IntegerRanged, 441, \"Lat minutes\", 0, 59"));
+    TEST_ASSERT_TRUE(contains(def, "Toggle, 442, \"Lat south\""));
+    TEST_ASSERT_TRUE(contains(def, "IntegerRanged, 450, \"Lon degrees\", 0, 180"));
+    TEST_ASSERT_TRUE(contains(def, "IntegerRanged, 451, \"Lon minutes\", 0, 59"));
+    TEST_ASSERT_TRUE(contains(def, "Toggle, 452, \"Lon east\""));
+    TEST_ASSERT_TRUE(contains(def, "Action, 443, \"Store location\""));
+}
+
 // A reflexive press on a confirm screen must be the safe one: "No" first.
 void test_confirm_cursors_land_on_no()
 {
@@ -184,6 +198,7 @@ int main()
     RUN_TEST(test_az_alt_gate_nudges);
     RUN_TEST(test_utc_offset_editor_spans_the_sign);
     RUN_TEST(test_def_parses_structurally);
+    RUN_TEST(test_setup_edits_the_location);
     RUN_TEST(test_confirm_cursors_land_on_no);
     return UNITY_END();
 }

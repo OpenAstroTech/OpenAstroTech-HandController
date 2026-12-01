@@ -53,7 +53,7 @@ int Controller::pollIndex(const char* key) const {
     if (key == nullptr) {
         return -1;
     }
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 6; i++) {
         if (strcmp(_pollReplies[i].key, key) == 0) {
             return i;
         }

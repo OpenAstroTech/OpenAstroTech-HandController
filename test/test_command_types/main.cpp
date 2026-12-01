@@ -100,6 +100,14 @@ void test_set_date_expects_two_strings()
     TEST_ASSERT_EQUAL(CommandType::DoubleStringReply, replyTypeOf(":SC12/31/26#"));
 }
 
+// The location Set commands answer "1"/"0" like the other Sets, so the
+// Setup menu's "Store location" must not wait for a '#' that never comes.
+void test_location_sets_expect_one_character()
+{
+    TEST_ASSERT_EQUAL(CommandType::NumberReply, replyTypeOf(":St+48*07#"));
+    TEST_ASSERT_EQUAL(CommandType::NumberReply, replyTypeOf(":Sg-076*30#"));
+}
+
 // Entries that differ only by case must not catch each other's commands:
 // :Fp# (a position string) against :FP123# ("1"), :Ms# (a move) against :MS#
 // (a slew), :MAAH# ("1") against :MAZ1.5# (nothing).
@@ -124,6 +132,7 @@ int main()
     RUN_TEST(test_no_reply_commands);
     RUN_TEST(test_one_character_reply_commands);
     RUN_TEST(test_set_date_expects_two_strings);
+    RUN_TEST(test_location_sets_expect_one_character);
     RUN_TEST(test_matching_is_case_sensitive);
     return UNITY_END();
 }

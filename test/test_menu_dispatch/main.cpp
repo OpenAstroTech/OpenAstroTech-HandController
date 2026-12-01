@@ -245,6 +245,32 @@ void test_setup_composes()
     TEST_ASSERT_EQUAL_STRING(":SG-5#", buf);
 }
 
+// Location, exactly as the mount reads it: :St[+-]DD*MM# (sign = south on
+// '-') and :Sg[+-]DDD*MM# in Meade's east-negative convention ('-' is
+// east). "Store location" is a composite, so no single command maps to it.
+void test_location_composes()
+{
+    SetupState state;
+    initSetupState(&state);
+    seedLatState(&state, 48, 7, false);
+    seedLonState(&state, 76, 30, true);
+    char buf[24];
+    composeLatitudeCommand(&state, buf, sizeof(buf));
+    TEST_ASSERT_EQUAL_STRING(":St+48*07#", buf);
+    composeLongitudeCommand(&state, buf, sizeof(buf));
+    TEST_ASSERT_EQUAL_STRING(":Sg-076*30#", buf);
+
+    seedLatState(&state, 33, 52, true);
+    seedLonState(&state, 6, 5, false);
+    composeLatitudeCommand(&state, buf, sizeof(buf));
+    TEST_ASSERT_EQUAL_STRING(":St-33*52#", buf);
+    composeLongitudeCommand(&state, buf, sizeof(buf));
+    TEST_ASSERT_EQUAL_STRING(":Sg+006*05#", buf);
+
+    TEST_ASSERT_NULL(menuIdToCommand(ID_SETUP_LOCATION_STORE));
+    TEST_ASSERT_FALSE(menuActionClosesMenu(ID_SETUP_LOCATION_STORE));
+}
+
 // Formats exactly as the mount's Set parser reads them: :SrHH:MM:SS# and
 // :Sd+DD*MM:SS# (sign mandatory, seconds required).
 void test_compose_slew_commands()
@@ -302,6 +328,7 @@ int main()
     RUN_TEST(test_target_state_collects_editor_values);
     RUN_TEST(test_setup_state_collects_editor_values);
     RUN_TEST(test_setup_composes);
+    RUN_TEST(test_location_composes);
     RUN_TEST(test_compose_slew_commands);
     RUN_TEST(test_parse_payload_splits_id_and_value);
     RUN_TEST(test_parse_payload_rejects_malformed_input);

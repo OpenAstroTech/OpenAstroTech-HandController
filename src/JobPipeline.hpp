@@ -18,16 +18,28 @@ const unsigned long NO_ANSWER_SILENCE_MS = 300;
 // The Setup menu's poll commands and the cache key (two letters) their
 // replies are stored under: :XGH# hour angle (an X-family command in this
 // firmware - :GH# is not implemented and draws no reply at all), :GL#
-// local time, :GC# date, :GG# UTC offset. Returns nullptr for anything
-// else - note :GM# is the site name, not a time.
+// local time, :GC# date, :GG# UTC offset, :Gt# latitude, :Gg# longitude.
+// Returns nullptr for anything else - note :GM# is the site name, not a time.
 inline const char* pollKeyFor(const String& command)
 {
     if (command.startsWith(":XGH")) return "GH";
     if (command.startsWith(":GL")) return "GL";
     if (command.startsWith(":GC")) return "GC";
     if (command.startsWith(":GG")) return "GG";
+    if (command.startsWith(":Gt")) return "Gt";
+    if (command.startsWith(":Gg")) return "Gg";
     return nullptr;
 }
+
+// Sees every command a PC client sends through the HC to the mount, as it
+// goes out. The Setup menu uses it to remember what a client pushed
+// (:St :Sg :SL :SC :SG - see applyClientSetupCommand).
+class ClientCommandObserver
+{
+public:
+    virtual ~ClientCommandObserver() {}
+    virtual void onClientCommand(const String& command) = 0;
+};
 
 // Processes queued MessageJobs against the mount: one job in flight at a
 // time; replies are routed back to the job's source (client serial or the
@@ -39,6 +51,7 @@ public:
     {
         _mountSerial = mountSerial;
         _controller = controller;
+        _clientObserver = nullptr;
         _currentState = AppState::AppIdle;
         _activeJob = nullptr;
     }
@@ -47,6 +60,8 @@ public:
     {
         delete _activeJob;
     }
+
+    void setClientCommandObserver(ClientCommandObserver* observer) { _clientObserver = observer; }
 
     // One non-blocking iteration of the job pump.
     void tick(JobQueue& jobQueue)
@@ -70,6 +85,10 @@ public:
                     {
                         _activeJob = jobQueue.dequeue();
                         LOG(DEBUG_JOBS, "[Idle] Processing job: [%s]", _activeJob->getCommand().c_str());
+                        if (_activeJob->getSource() == JobSource::FromClient && _clientObserver != nullptr)
+                        {
+                            _clientObserver->onClientCommand(_activeJob->getCommand());
+                        }
                         _mountSerial->write(_activeJob->getCommand().c_str());
                         if (_activeJob->getCommandType() == CommandType::NoReply)
                         {
@@ -162,6 +181,7 @@ private:
     }
 
     ISerial* _mountSerial;
+    ClientCommandObserver* _clientObserver;
     Controller* _controller;
     AppState _currentState;
     MessageJob* _activeJob;

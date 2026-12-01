@@ -401,6 +401,48 @@ void test_site_name_and_bare_gh_are_not_polls()
     TEST_ASSERT_EQUAL_STRING("", controller->getPollReply("GH").c_str());
 }
 
+// Every command a PC client sends through is reported to the observer, so
+// the Setup menu can remember what the client pushed (:St :Sg :SL :SC :SG).
+// The controller's own jobs are not reported.
+class FakeClientObserver : public ClientCommandObserver
+{
+public:
+    String seen;
+    void onClientCommand(const String& command) override { seen += command; }
+};
+
+void test_client_commands_are_reported_to_the_observer()
+{
+    resetPipeline();
+    FakeClientObserver observer;
+    pipeline->setClientCommandObserver(&observer);
+
+    queue->enqueue(new MessageJob(":SL22:45:07#", JobSource::FromClient));
+    tick();
+    TEST_ASSERT_EQUAL_STRING(":SL22:45:07#", observer.seen.c_str());
+
+    queue->enqueue(new MessageJob(":XGH#", JobSource::FromController));
+    tick();
+    TEST_ASSERT_EQUAL_STRING(":SL22:45:07#", observer.seen.c_str());
+}
+
+// :Gt# (latitude) and :Gg# (longitude) are Setup polls too.
+void test_location_polls_are_cached()
+{
+    resetPipeline();
+    queue->enqueue(new MessageJob(":Gt#", JobSource::FromController));
+    tick();
+    mount.feed("+48*07#");
+    tick();
+    queue->enqueue(new MessageJob(":Gg#", JobSource::FromController));
+    tick();
+    mount.feed("-076*30#");
+    tick();
+
+    TEST_ASSERT_EQUAL_STRING("+48*07#", controller->getPollReply("Gt").c_str());
+    TEST_ASSERT_EQUAL_STRING("-076*30#", controller->getPollReply("Gg").c_str());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -417,6 +459,8 @@ int main()
     RUN_TEST(test_client_poll_passthrough_is_cached_too);
     RUN_TEST(test_date_and_utc_offset_polls_are_cached);
     RUN_TEST(test_site_name_and_bare_gh_are_not_polls);
+    RUN_TEST(test_client_commands_are_reported_to_the_observer);
+    RUN_TEST(test_location_polls_are_cached);
     RUN_TEST(test_stale_mount_bytes_are_discarded_while_idle);
     RUN_TEST(test_late_reply_after_timeout_does_not_poison_next_job);
     RUN_TEST(test_unlisted_command_waits_for_and_forwards_its_reply);
