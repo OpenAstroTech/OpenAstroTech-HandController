@@ -44,11 +44,17 @@ SDD1306OLED128x64* lcd = nullptr;
 RotaryEncoder* rotaryInput = nullptr;
 MenuNavigator* menuNav = nullptr;
 Menu* menuRoot = nullptr;
-// The Target form (found by id after each menu build) and the menu the
-// navigator showed on the previous pass: entering the Target form seeds
-// it from the scope unless it holds un-slewned edits (TargetState::edited).
+// The Target form and the Setup menu (found by id after each menu build)
+// and the menu the navigator showed on the previous pass: entering the
+// Target form seeds it from the scope unless it holds un-slewned edits
+// (TargetState::edited); while the Setup menu is shown its HA editors
+// follow the mount's hour angle (SetupState::haEdited).
 static Menu* targetMenu = nullptr;
+static Menu* setupMenu = nullptr;
 static Menu* lastCurrentMenu = nullptr;
+static const unsigned long HA_POLL_MS = 1000;
+static unsigned long lastHaRequestAt = 0;
+static long lastHaSyncAt = 0;
 StatusRefresher statusRefresher(controller);
 bool waitForSelectRelease = false;
 long lastRender = 0;
@@ -68,6 +74,8 @@ static RotaryAsJogInput<RotaryEncoder> rotaryAsJog;
 // a redraw when input moved something, so without this the screen would keep
 // showing the previous content (status screen, or the jog screen after the
 // exit long-press) until the dial turned - which read as "jog won't exit".
+static void enqueueCommand(const char* command);
+
 // Seeds the Target editors and the pending target from the scope's cached
 // position. False - and nothing changed - when no :GX# reply is cached yet
 // (no mount): the form keeps whatever it shows.
@@ -91,21 +99,67 @@ static bool seedTargetFromScope()
 }
 
 // Call whenever the navigator may have changed menus. Entering the Target
-// form seeds it unless the user has un-slewned edits there. Returns true
-// when the form changed, so the caller redraws.
-static bool refreshTargetOnEntry()
+// form seeds it from the scope unless the user has un-slewned edits there;
+// entering the Setup menu polls the mount's hour angle at once. Returns
+// true when a form changed, so the caller redraws.
+static bool refreshFormsOnEntry()
 {
     Menu* current = menuNav->getCurrentMenu();
-    const bool entered = (current == targetMenu) && (lastCurrentMenu != targetMenu);
+    const bool enteredTarget = (current == targetMenu) && (lastCurrentMenu != targetMenu);
+    const bool enteredSetup  = (current == setupMenu)  && (lastCurrentMenu != setupMenu);
     lastCurrentMenu = current;
-    return entered && !menuTargetState.edited && seedTargetFromScope();
+    if (enteredSetup)
+    {
+        lastHaRequestAt = 0;  // ask for :GH# on the next pass
+    }
+    return enteredTarget && !menuTargetState.edited && seedTargetFromScope();
+}
+
+// While the Setup menu is shown, keep its HA editors on the mount's hour
+// angle: :GH# is polled once a second and each fresh reply is applied -
+// unless the user has edited the HA (kept until "Store & track") or is
+// editing right now (a redraw would clobber the digit cursor). Returns
+// true when the editors changed.
+static bool syncHaEditors()
+{
+    if (menuNav->getCurrentMenu() != setupMenu || menuSetupState.haEdited)
+    {
+        return false;
+    }
+    if (millis() - lastHaRequestAt >= HA_POLL_MS)
+    {
+        enqueueCommand(":GH#");
+        lastHaRequestAt = millis();
+    }
+    if (menuNav->isEditing() || controller->getLastHATime() == lastHaSyncAt)
+    {
+        return false;
+    }
+    lastHaSyncAt = controller->getLastHATime();
+    uint8_t hours = 0;
+    uint8_t minutes = 0;
+    if (!parseHaReply(controller->getLastHA().c_str(), &hours, &minutes)
+        || (hours == menuSetupState.haHours && minutes == menuSetupState.haMinutes))
+    {
+        return false;
+    }
+    seedHaState(&menuSetupState, hours, minutes);
+    char buf[8];
+    for (uint16_t id = ID_SETUP_HA_HOURS; id <= ID_SETUP_HA_MINUTES; id++)
+    {
+        if (haEditorValue(&menuSetupState, id, buf, sizeof(buf)))
+        {
+            menuRoot->setItemValueById(id, buf);
+        }
+    }
+    return true;
 }
 
 static void openMenu()
 {
     menuNav->setActive(true);
-    lastCurrentMenu = nullptr;  // reopening on the Target form is entering it
-    refreshTargetOnEntry();
+    lastCurrentMenu = nullptr;  // reopening on a form is entering it
+    refreshFormsOnEntry();
     lcd->clear();
     menuNav->render();
     lcd->display();
@@ -165,6 +219,7 @@ static MenuNavigator* buildMenuNavigator(const char* xgmProfile)
     builder->getRootMenu()->setOnMenuActivity(onMenuActivity);
     menuRoot = builder->getRootMenu();
     targetMenu = findSubmenu(menuRoot, ID_SUB_TARGET);
+    setupMenu = findSubmenu(menuRoot, ID_SUB_SETUP);
     MenuNavigator* nav = new MenuNavigator(menuRoot, rotaryInput, lcd);
     nav->setActive(false);
     return nav;
@@ -339,6 +394,7 @@ static void onMenuActivity(const char* payload)
         composeShCommand(&menuSetupState, buf, sizeof(buf));
         enqueueCommand(buf);
         enqueueCommand(":MT1#");  // ...and start tracking, like the mount's HA store
+        markHaStored(&menuSetupState);  // the next visit re-reads the mount
         menuNav->setActive(false);
         waitForSelectRelease = true;
     }
@@ -648,7 +704,7 @@ void loop()
         else if (menuNav->isActive())
         {
             bool changed = menuNav->update();
-            if (refreshTargetOnEntry())
+            if (refreshFormsOnEntry() || syncHaEditors())
             {
                 changed = true;
             }

@@ -93,6 +93,12 @@ public:
                         {
                             _controller->setLastXGM(reply);
                         }
+                        // Cache the hour angle for both sources: the Setup
+                        // menu's HA editors show it (seeded while open).
+                        else if (_activeJob->getCommand().startsWith(":GH"))
+                        {
+                            _controller->setLastHA(reply, millis());
+                        }
 
                         if (_activeJob->getSource() == JobSource::FromClient)
                         {

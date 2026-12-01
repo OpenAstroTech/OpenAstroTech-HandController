@@ -93,11 +93,14 @@ struct TargetState
 };
 
 // The Setup forms' editor state (HA, date, time, UTC offset), updated from
-// each item's confirm.
+// each item's confirm. `haEdited` is set by a confirmed HA edit and cleared
+// by markHaStored(): while set, the HA editors keep the user's values
+// instead of following the mount's hour angle.
 struct SetupState
 {
     uint8_t haHours;
     uint8_t haMinutes;
+    bool haEdited;
     uint8_t dateMonth;
     uint8_t dateDay;
     uint8_t dateYear;   // 2-digit year, as :SC takes it
@@ -373,6 +376,61 @@ inline void initSetupState(SetupState* state)
     memset(state, 0, sizeof(SetupState));
 }
 
+// Reads the mount's hour angle out of a cached :GH# reply (compact
+// HHMMSS, with or without the terminator). Returns false - leaving the
+// outputs untouched - for a missing, partial or non-numeric reply (the
+// mount answers a command it does not understand with one character).
+inline bool parseHaReply(const char* reply, uint8_t* hours, uint8_t* minutes)
+{
+    if (reply == nullptr || hours == nullptr || minutes == nullptr
+        || strlen(reply) < 6 || !allDigits(reply, 6))
+    {
+        return false;
+    }
+    *hours = twoDigits(reply);
+    *minutes = twoDigits(reply + 2);
+    return true;
+}
+
+// Seeds the HA editors' state from the mount's hour angle; the form counts
+// as unedited until the user confirms a change.
+inline void seedHaState(SetupState* state, uint8_t hours, uint8_t minutes)
+{
+    if (state == nullptr)
+    {
+        return;
+    }
+    state->haHours = hours;
+    state->haMinutes = minutes;
+    state->haEdited = false;
+}
+
+// "Store & track" was commanded: the next opening of the Setup menu
+// re-reads the mount instead of keeping the stored values.
+inline void markHaStored(SetupState* state)
+{
+    if (state != nullptr)
+    {
+        state->haEdited = false;
+    }
+}
+
+// Formats an HA editor's value string (as Menu::setItemValueById takes
+// it); returns false for ids outside the HA form.
+inline bool haEditorValue(const SetupState* state, uint16_t id, char* out, size_t outSize)
+{
+    if (state == nullptr || out == nullptr || outSize == 0)
+    {
+        return false;
+    }
+    switch (id)
+    {
+        case ID_SETUP_HA_HOURS:   snprintf(out, outSize, "%u", state->haHours); return true;
+        case ID_SETUP_HA_MINUTES: snprintf(out, outSize, "%u", state->haMinutes); return true;
+        default: return false;
+    }
+}
+
 // Applies a Setup editor item's confirmed value to the state; returns
 // false when the id is not part of any Setup form. The date year is kept
 // as the 2-digit form :SC takes.
@@ -385,8 +443,8 @@ inline bool updateSetupState(SetupState* state, uint16_t id, const char* value)
     long v = atol(value);
     switch (id)
     {
-        case ID_SETUP_HA_HOURS:     state->haHours = (uint8_t) v; return true;
-        case ID_SETUP_HA_MINUTES:   state->haMinutes = (uint8_t) v; return true;
+        case ID_SETUP_HA_HOURS:     state->haHours = (uint8_t) v; state->haEdited = true; return true;
+        case ID_SETUP_HA_MINUTES:   state->haMinutes = (uint8_t) v; state->haEdited = true; return true;
         case ID_SETUP_DATE_MONTH:   state->dateMonth = (uint8_t) v; return true;
         case ID_SETUP_DATE_DAY:     state->dateDay = (uint8_t) v; return true;
         case ID_SETUP_DATE_YEAR:    state->dateYear = (uint8_t) v; return true;

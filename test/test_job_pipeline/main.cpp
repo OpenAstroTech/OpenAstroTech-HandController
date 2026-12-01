@@ -330,6 +330,41 @@ void test_guide_pulse_does_not_hold_up_the_next_command()
     TEST_ASSERT_EQUAL_STRING(":Mgn0200#:GVN#", mount.written.c_str());
 }
 
+// :GH# (hour angle, compact HHMMSS#) is cached for the Setup menu's HA
+// editors; the timestamp lets the menu notice a fresh reply.
+static const char* BENCH_GH_REPLY = "091523#";
+
+void test_controller_gh_reply_is_cached_as_hour_angle()
+{
+    resetPipeline();
+    TEST_ASSERT_EQUAL_STRING("", controller->getLastHA().c_str());
+    TEST_ASSERT_EQUAL_INT(0, controller->getLastHATime());
+
+    queue->enqueue(new MessageJob(":GH#", JobSource::FromController));
+    tick();
+    fake_millis = 5000;
+    mount.feed(BENCH_GH_REPLY);
+    tick();
+
+    TEST_ASSERT_EQUAL_STRING(BENCH_GH_REPLY, controller->getLastHA().c_str());
+    TEST_ASSERT_EQUAL_INT(5000, controller->getLastHATime());
+    TEST_ASSERT_EQUAL_STRING(BENCH_GH_REPLY, controller->getReply().c_str());
+    TEST_ASSERT_EQUAL_STRING("", Serial.output.c_str());  // not leaked to the client
+}
+
+void test_client_gh_passthrough_is_cached_too()
+{
+    resetPipeline();
+    queue->enqueue(new MessageJob(":GH#", JobSource::FromClient));
+
+    tick();
+    mount.feed(BENCH_GH_REPLY);
+    tick();
+
+    TEST_ASSERT_EQUAL_STRING(BENCH_GH_REPLY, Serial.output.c_str());
+    TEST_ASSERT_EQUAL_STRING(BENCH_GH_REPLY, controller->getLastHA().c_str());
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -342,6 +377,8 @@ int main()
     RUN_TEST(test_controller_gx_reply_is_cached_for_status_screen);
     RUN_TEST(test_controller_xgm_reply_is_cached_for_hardware_gating);
     RUN_TEST(test_client_xgm_passthrough_is_cached_too);
+    RUN_TEST(test_controller_gh_reply_is_cached_as_hour_angle);
+    RUN_TEST(test_client_gh_passthrough_is_cached_too);
     RUN_TEST(test_stale_mount_bytes_are_discarded_while_idle);
     RUN_TEST(test_late_reply_after_timeout_does_not_poison_next_job);
     RUN_TEST(test_unlisted_command_waits_for_and_forwards_its_reply);
