@@ -92,15 +92,25 @@ struct TargetState
     bool edited;
 };
 
+// The Setup menu's forms; bits of SetupState::editedForms.
+enum SetupForm
+{
+    SETUP_FORM_NONE = 0,
+    SETUP_FORM_HA   = 1,
+    SETUP_FORM_DATE = 2,
+    SETUP_FORM_TIME = 4,
+    SETUP_FORM_UTC  = 8
+};
+
 // The Setup forms' editor state (HA, date, time, UTC offset), updated from
-// each item's confirm. `haEdited` is set by a confirmed HA edit and cleared
-// by markHaStored(): while set, the HA editors keep the user's values
-// instead of following the mount's hour angle.
+// each item's confirm. `editedForms` has a form's bit set from a confirmed
+// edit until markFormStored(): while set, that form's editors keep the
+// user's values instead of following the mount.
 struct SetupState
 {
     uint8_t haHours;
     uint8_t haMinutes;
-    bool haEdited;
+    uint8_t editedForms;
     uint8_t dateMonth;
     uint8_t dateDay;
     uint8_t dateYear;   // 2-digit year, as :SC takes it
@@ -376,10 +386,45 @@ inline void initSetupState(SetupState* state)
     memset(state, 0, sizeof(SetupState));
 }
 
-// Reads the mount's hour angle out of a cached :GH# reply (compact
-// HHMMSS, with or without the terminator). Returns false - leaving the
-// outputs untouched - for a missing, partial or non-numeric reply (the
-// mount answers a command it does not understand with one character).
+// The form a Setup editor id belongs to (SETUP_FORM_NONE for store actions
+// and anything else).
+inline uint8_t setupFormForEditor(uint16_t id)
+{
+    switch (id)
+    {
+        case ID_SETUP_HA_HOURS:
+        case ID_SETUP_HA_MINUTES:   return SETUP_FORM_HA;
+        case ID_SETUP_DATE_MONTH:
+        case ID_SETUP_DATE_DAY:
+        case ID_SETUP_DATE_YEAR:    return SETUP_FORM_DATE;
+        case ID_SETUP_TIME_HOURS:
+        case ID_SETUP_TIME_MINUTES:
+        case ID_SETUP_TIME_SECONDS: return SETUP_FORM_TIME;
+        case ID_SETUP_UTC:          return SETUP_FORM_UTC;
+        default:                    return SETUP_FORM_NONE;
+    }
+}
+
+inline bool isFormEdited(const SetupState* state, uint8_t form)
+{
+    return state != nullptr && (state->editedForms & form) != 0;
+}
+
+// A form's Store action was commanded: the next poll re-reads the mount
+// instead of keeping the stored values.
+inline void markFormStored(SetupState* state, uint8_t form)
+{
+    if (state != nullptr)
+    {
+        state->editedForms &= (uint8_t) ~form;
+    }
+}
+
+// -- reply parsers: each returns false, outputs untouched, for a missing,
+// partial or non-numeric reply (the mount answers a command it does not
+// understand with one character). Terminators are optional.
+
+// :GH# - hour angle, compact HHMMSS.
 inline bool parseHaReply(const char* reply, uint8_t* hours, uint8_t* minutes)
 {
     if (reply == nullptr || hours == nullptr || minutes == nullptr
@@ -392,8 +437,56 @@ inline bool parseHaReply(const char* reply, uint8_t* hours, uint8_t* minutes)
     return true;
 }
 
-// Seeds the HA editors' state from the mount's hour angle; the form counts
-// as unedited until the user confirms a change.
+// :GL# - local time, HH:MM:SS.
+inline bool parseLocalTimeReply(const char* reply, uint8_t* hours, uint8_t* minutes, uint8_t* seconds)
+{
+    if (reply == nullptr || hours == nullptr || minutes == nullptr || seconds == nullptr
+        || strlen(reply) < 8 || reply[2] != ':' || reply[5] != ':'
+        || !allDigits(reply, 2) || !allDigits(reply + 3, 2) || !allDigits(reply + 6, 2))
+    {
+        return false;
+    }
+    *hours = twoDigits(reply);
+    *minutes = twoDigits(reply + 3);
+    *seconds = twoDigits(reply + 6);
+    return true;
+}
+
+// :GC# - date, MM/DD/YY (the 2-digit year :SC takes).
+inline bool parseDateReply(const char* reply, uint8_t* month, uint8_t* day, uint8_t* year)
+{
+    if (reply == nullptr || month == nullptr || day == nullptr || year == nullptr
+        || strlen(reply) < 8 || reply[2] != '/' || reply[5] != '/'
+        || !allDigits(reply, 2) || !allDigits(reply + 3, 2) || !allDigits(reply + 6, 2))
+    {
+        return false;
+    }
+    *month = twoDigits(reply);
+    *day = twoDigits(reply + 3);
+    *year = twoDigits(reply + 6);
+    return true;
+}
+
+// :GG# - UTC offset, sHH with an explicit sign (hours padded by the mount,
+// but a single digit is accepted too).
+inline bool parseUtcOffsetReply(const char* reply, int* offset)
+{
+    if (reply == nullptr || offset == nullptr || strlen(reply) < 3
+        || (reply[0] != '+' && reply[0] != '-') || reply[1] < '0' || reply[1] > '9')
+    {
+        return false;
+    }
+    *offset = (int) strtol(reply + 1, nullptr, 10);
+    if (reply[0] == '-')
+    {
+        *offset = -*offset;
+    }
+    return true;
+}
+
+// -- seeds: copy the mount's values into a form and clear its edited bit,
+// so the form counts as unedited until the user confirms a change.
+
 inline void seedHaState(SetupState* state, uint8_t hours, uint8_t minutes)
 {
     if (state == nullptr)
@@ -402,22 +495,46 @@ inline void seedHaState(SetupState* state, uint8_t hours, uint8_t minutes)
     }
     state->haHours = hours;
     state->haMinutes = minutes;
-    state->haEdited = false;
+    markFormStored(state, SETUP_FORM_HA);
 }
 
-// "Store & track" was commanded: the next opening of the Setup menu
-// re-reads the mount instead of keeping the stored values.
-inline void markHaStored(SetupState* state)
+inline void seedDateState(SetupState* state, uint8_t month, uint8_t day, uint8_t year)
 {
-    if (state != nullptr)
+    if (state == nullptr)
     {
-        state->haEdited = false;
+        return;
     }
+    state->dateMonth = month;
+    state->dateDay = day;
+    state->dateYear = year;
+    markFormStored(state, SETUP_FORM_DATE);
 }
 
-// Formats an HA editor's value string (as Menu::setItemValueById takes
-// it); returns false for ids outside the HA form.
-inline bool haEditorValue(const SetupState* state, uint16_t id, char* out, size_t outSize)
+inline void seedTimeState(SetupState* state, uint8_t hours, uint8_t minutes, uint8_t seconds)
+{
+    if (state == nullptr)
+    {
+        return;
+    }
+    state->timeHours = hours;
+    state->timeMinutes = minutes;
+    state->timeSeconds = seconds;
+    markFormStored(state, SETUP_FORM_TIME);
+}
+
+inline void seedUtcState(SetupState* state, int offset)
+{
+    if (state == nullptr)
+    {
+        return;
+    }
+    state->utcOffset = offset;
+    markFormStored(state, SETUP_FORM_UTC);
+}
+
+// Formats a Setup editor's value string (as Menu::setItemValueById takes
+// it); returns false for ids that are not Setup editors.
+inline bool setupEditorValue(const SetupState* state, uint16_t id, char* out, size_t outSize)
 {
     if (state == nullptr || out == nullptr || outSize == 0)
     {
@@ -425,15 +542,22 @@ inline bool haEditorValue(const SetupState* state, uint16_t id, char* out, size_
     }
     switch (id)
     {
-        case ID_SETUP_HA_HOURS:   snprintf(out, outSize, "%u", state->haHours); return true;
-        case ID_SETUP_HA_MINUTES: snprintf(out, outSize, "%u", state->haMinutes); return true;
+        case ID_SETUP_HA_HOURS:     snprintf(out, outSize, "%u", state->haHours); return true;
+        case ID_SETUP_HA_MINUTES:   snprintf(out, outSize, "%u", state->haMinutes); return true;
+        case ID_SETUP_DATE_MONTH:   snprintf(out, outSize, "%u", state->dateMonth); return true;
+        case ID_SETUP_DATE_DAY:     snprintf(out, outSize, "%u", state->dateDay); return true;
+        case ID_SETUP_DATE_YEAR:    snprintf(out, outSize, "%u", state->dateYear); return true;
+        case ID_SETUP_TIME_HOURS:   snprintf(out, outSize, "%u", state->timeHours); return true;
+        case ID_SETUP_TIME_MINUTES: snprintf(out, outSize, "%u", state->timeMinutes); return true;
+        case ID_SETUP_TIME_SECONDS: snprintf(out, outSize, "%u", state->timeSeconds); return true;
+        case ID_SETUP_UTC:          snprintf(out, outSize, "%d", state->utcOffset); return true;
         default: return false;
     }
 }
 
-// Applies a Setup editor item's confirmed value to the state; returns
-// false when the id is not part of any Setup form. The date year is kept
-// as the 2-digit form :SC takes.
+// Applies a Setup editor item's confirmed value to the state and marks its
+// form edited; returns false when the id is not a Setup editor. The date
+// year is kept as the 2-digit form :SC takes.
 inline bool updateSetupState(SetupState* state, uint16_t id, const char* value)
 {
     if (state == nullptr || value == nullptr)
@@ -443,17 +567,19 @@ inline bool updateSetupState(SetupState* state, uint16_t id, const char* value)
     long v = atol(value);
     switch (id)
     {
-        case ID_SETUP_HA_HOURS:     state->haHours = (uint8_t) v; state->haEdited = true; return true;
-        case ID_SETUP_HA_MINUTES:   state->haMinutes = (uint8_t) v; state->haEdited = true; return true;
-        case ID_SETUP_DATE_MONTH:   state->dateMonth = (uint8_t) v; return true;
-        case ID_SETUP_DATE_DAY:     state->dateDay = (uint8_t) v; return true;
-        case ID_SETUP_DATE_YEAR:    state->dateYear = (uint8_t) v; return true;
-        case ID_SETUP_TIME_HOURS:   state->timeHours = (uint8_t) v; return true;
-        case ID_SETUP_TIME_MINUTES: state->timeMinutes = (uint8_t) v; return true;
-        case ID_SETUP_TIME_SECONDS: state->timeSeconds = (uint8_t) v; return true;
-        case ID_SETUP_UTC:          state->utcOffset = (int) v; return true;
+        case ID_SETUP_HA_HOURS:     state->haHours = (uint8_t) v; break;
+        case ID_SETUP_HA_MINUTES:   state->haMinutes = (uint8_t) v; break;
+        case ID_SETUP_DATE_MONTH:   state->dateMonth = (uint8_t) v; break;
+        case ID_SETUP_DATE_DAY:     state->dateDay = (uint8_t) v; break;
+        case ID_SETUP_DATE_YEAR:    state->dateYear = (uint8_t) v; break;
+        case ID_SETUP_TIME_HOURS:   state->timeHours = (uint8_t) v; break;
+        case ID_SETUP_TIME_MINUTES: state->timeMinutes = (uint8_t) v; break;
+        case ID_SETUP_TIME_SECONDS: state->timeSeconds = (uint8_t) v; break;
+        case ID_SETUP_UTC:          state->utcOffset = (int) v; break;
         default: return false;
     }
+    state->editedForms |= setupFormForEditor(id);
+    return true;
 }
 
 // Composes the commands the composites enqueue, in exactly the formats the

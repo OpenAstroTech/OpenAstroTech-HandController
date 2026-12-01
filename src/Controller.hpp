@@ -13,16 +13,24 @@ enum ControllerState
 
 
 class Controller {
+    // A cached reply of one of the Setup menu's poll commands (:GH# :GL#
+    // :GC# :GG#), keyed by the two letters after the colon. The menu seeds
+    // its editors from these; the timestamp lets it notice a fresh reply.
+    struct PollReply {
+        const char* key;
+        String reply;
+        long time;
+    };
+
     String _lastGX;
     long _lastGXTime = 0;
     String _lastXGM;
-    // The mount's hour angle (:GH# reply, compact HHMMSS#) for the Setup
-    // menu's HA editors; empty until the first reply.
-    String _lastHA;
-    long _lastHATime = 0;
+    PollReply _pollReplies[4] = {{"GH", "", 0}, {"GL", "", 0}, {"GC", "", 0}, {"GG", "", 0}};
     String _commandReply;
     ControllerState _status;
     IInputDevice* _inputDevice;
+
+    int pollIndex(const char* key) const;  // -1 for an unknown key
 
 public:
     Controller(IInputDevice* inputDevice);
@@ -30,7 +38,7 @@ public:
     void setReply(String reply);
     void setLastGX(String status, long timestamp);
     void setLastXGM(String hardwareInfo);
-    void setLastHA(String hourAngle, long timestamp) { _lastHA = hourAngle; _lastHATime = timestamp; }
+    void cachePollReply(const char* key, const String& reply, long timestamp);
 
     String getReply() const { return _commandReply; }
     String getLastGX() const { return _lastGX; }
@@ -38,6 +46,7 @@ public:
     // The mount's :XGM# hardware profile, cached for the menu's hardware
     // gating (MenuDefinition). Empty until the first reply.
     String getLastXGM() const { return _lastXGM; }
-    String getLastHA() const { return _lastHA; }
-    long getLastHATime() const { return _lastHATime; }
+    // Empty / 0 until the first reply to that poll; unknown keys too.
+    String getPollReply(const char* key) const;
+    long getPollReplyTime(const char* key) const;
 };

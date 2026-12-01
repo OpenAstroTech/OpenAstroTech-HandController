@@ -330,15 +330,17 @@ void test_guide_pulse_does_not_hold_up_the_next_command()
     TEST_ASSERT_EQUAL_STRING(":Mgn0200#:GVN#", mount.written.c_str());
 }
 
-// :GH# (hour angle, compact HHMMSS#) is cached for the Setup menu's HA
-// editors; the timestamp lets the menu notice a fresh reply.
+// The Setup menu's poll commands - :GH# (hour angle), :GL# (local time),
+// :GC# (date), :GG# (UTC offset) - are cached for both sources so the
+// menu's editors can follow the mount; the timestamp lets it notice a
+// fresh reply. (:GM# is the site name in this firmware, not a poll.)
 static const char* BENCH_GH_REPLY = "091523#";
 
-void test_controller_gh_reply_is_cached_as_hour_angle()
+void test_controller_poll_reply_is_cached()
 {
     resetPipeline();
-    TEST_ASSERT_EQUAL_STRING("", controller->getLastHA().c_str());
-    TEST_ASSERT_EQUAL_INT(0, controller->getLastHATime());
+    TEST_ASSERT_EQUAL_STRING("", controller->getPollReply("GH").c_str());
+    TEST_ASSERT_EQUAL_INT(0, controller->getPollReplyTime("GH"));
 
     queue->enqueue(new MessageJob(":GH#", JobSource::FromController));
     tick();
@@ -346,23 +348,53 @@ void test_controller_gh_reply_is_cached_as_hour_angle()
     mount.feed(BENCH_GH_REPLY);
     tick();
 
-    TEST_ASSERT_EQUAL_STRING(BENCH_GH_REPLY, controller->getLastHA().c_str());
-    TEST_ASSERT_EQUAL_INT(5000, controller->getLastHATime());
+    TEST_ASSERT_EQUAL_STRING(BENCH_GH_REPLY, controller->getPollReply("GH").c_str());
+    TEST_ASSERT_EQUAL_INT(5000, controller->getPollReplyTime("GH"));
+    TEST_ASSERT_EQUAL_STRING("", controller->getPollReply("GL").c_str());  // other keys untouched
     TEST_ASSERT_EQUAL_STRING(BENCH_GH_REPLY, controller->getReply().c_str());
     TEST_ASSERT_EQUAL_STRING("", Serial.output.c_str());  // not leaked to the client
 }
 
-void test_client_gh_passthrough_is_cached_too()
+void test_client_poll_passthrough_is_cached_too()
 {
     resetPipeline();
-    queue->enqueue(new MessageJob(":GH#", JobSource::FromClient));
+    queue->enqueue(new MessageJob(":GL#", JobSource::FromClient));
 
     tick();
-    mount.feed(BENCH_GH_REPLY);
+    mount.feed("22:45:07#");
     tick();
 
-    TEST_ASSERT_EQUAL_STRING(BENCH_GH_REPLY, Serial.output.c_str());
-    TEST_ASSERT_EQUAL_STRING(BENCH_GH_REPLY, controller->getLastHA().c_str());
+    TEST_ASSERT_EQUAL_STRING("22:45:07#", Serial.output.c_str());
+    TEST_ASSERT_EQUAL_STRING("22:45:07#", controller->getPollReply("GL").c_str());
+}
+
+void test_date_and_utc_offset_polls_are_cached()
+{
+    resetPipeline();
+    queue->enqueue(new MessageJob(":GC#", JobSource::FromController));
+    tick();
+    mount.feed("11/30/26#");
+    tick();
+    queue->enqueue(new MessageJob(":GG#", JobSource::FromController));
+    tick();
+    mount.feed("-08#");
+    tick();
+
+    TEST_ASSERT_EQUAL_STRING("11/30/26#", controller->getPollReply("GC").c_str());
+    TEST_ASSERT_EQUAL_STRING("-08#", controller->getPollReply("GG").c_str());
+}
+
+void test_site_name_is_not_a_poll()
+{
+    resetPipeline();
+    queue->enqueue(new MessageJob(":GM#", JobSource::FromClient));
+    tick();
+    mount.feed("Home#");
+    tick();
+
+    TEST_ASSERT_EQUAL_STRING("Home#", Serial.output.c_str());
+    TEST_ASSERT_EQUAL_STRING("", controller->getPollReply("GM").c_str());
+    TEST_ASSERT_EQUAL_INT(0, controller->getPollReplyTime("GM"));
 }
 
 int main()
@@ -377,8 +409,10 @@ int main()
     RUN_TEST(test_controller_gx_reply_is_cached_for_status_screen);
     RUN_TEST(test_controller_xgm_reply_is_cached_for_hardware_gating);
     RUN_TEST(test_client_xgm_passthrough_is_cached_too);
-    RUN_TEST(test_controller_gh_reply_is_cached_as_hour_angle);
-    RUN_TEST(test_client_gh_passthrough_is_cached_too);
+    RUN_TEST(test_controller_poll_reply_is_cached);
+    RUN_TEST(test_client_poll_passthrough_is_cached_too);
+    RUN_TEST(test_date_and_utc_offset_polls_are_cached);
+    RUN_TEST(test_site_name_is_not_a_poll);
     RUN_TEST(test_stale_mount_bytes_are_discarded_while_idle);
     RUN_TEST(test_late_reply_after_timeout_does_not_poison_next_job);
     RUN_TEST(test_unlisted_command_waits_for_and_forwards_its_reply);

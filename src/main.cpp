@@ -52,9 +52,29 @@ Menu* menuRoot = nullptr;
 static Menu* targetMenu = nullptr;
 static Menu* setupMenu = nullptr;
 static Menu* lastCurrentMenu = nullptr;
-static const unsigned long HA_POLL_MS = 1000;
-static unsigned long lastHaRequestAt = 0;
-static long lastHaSyncAt = 0;
+// The Setup menu's polls. While Setup is shown one command goes out per
+// SETUP_POLL_MS, round robin, so the pipeline sees one job a second rather
+// than four; entering the menu sends all four at once for a fresh
+// snapshot. Each fresh reply is applied to its form's editors unless the
+// user has edited that form (kept until its Store action).
+static const struct SetupPoll
+{
+    const char* command;
+    const char* key;         // Controller::cachePollReply key
+    uint8_t form;            // SetupForm bit
+    uint16_t firstEditor;    // the form's editor item ids, inclusive
+    uint16_t lastEditor;
+} SETUP_POLLS[] = {
+    {":GH#", "GH", SETUP_FORM_HA,   ID_SETUP_HA_HOURS,   ID_SETUP_HA_MINUTES},
+    {":GL#", "GL", SETUP_FORM_TIME, ID_SETUP_TIME_HOURS, ID_SETUP_TIME_SECONDS},
+    {":GC#", "GC", SETUP_FORM_DATE, ID_SETUP_DATE_MONTH, ID_SETUP_DATE_YEAR},
+    {":GG#", "GG", SETUP_FORM_UTC,  ID_SETUP_UTC,        ID_SETUP_UTC},
+};
+static const int SETUP_POLL_COUNT = sizeof(SETUP_POLLS) / sizeof(SETUP_POLLS[0]);
+static const unsigned long SETUP_POLL_MS = 1000;
+static int setupPollIndex = 0;
+static unsigned long lastPollRequestAt = 0;
+static long lastPollSyncAt[SETUP_POLL_COUNT] = {0, 0, 0, 0};
 StatusRefresher statusRefresher(controller);
 bool waitForSelectRelease = false;
 long lastRender = 0;
@@ -100,8 +120,8 @@ static bool seedTargetFromScope()
 
 // Call whenever the navigator may have changed menus. Entering the Target
 // form seeds it from the scope unless the user has un-slewned edits there;
-// entering the Setup menu polls the mount's hour angle at once. Returns
-// true when a form changed, so the caller redraws.
+// entering the Setup menu asks the mount for all four Setup values at
+// once. Returns true when a form changed, so the caller redraws.
 static bool refreshFormsOnEntry()
 {
     Menu* current = menuNav->getCurrentMenu();
@@ -110,49 +130,103 @@ static bool refreshFormsOnEntry()
     lastCurrentMenu = current;
     if (enteredSetup)
     {
-        lastHaRequestAt = 0;  // ask for :GH# on the next pass
+        for (int i = 0; i < SETUP_POLL_COUNT; i++)
+        {
+            enqueueCommand(SETUP_POLLS[i].command);
+        }
+        lastPollRequestAt = millis();  // the round robin starts a tick later
     }
     return enteredTarget && !menuTargetState.edited && seedTargetFromScope();
 }
 
-// While the Setup menu is shown, keep its HA editors on the mount's hour
-// angle: :GH# is polled once a second and each fresh reply is applied -
-// unless the user has edited the HA (kept until "Store & track") or is
-// editing right now (a redraw would clobber the digit cursor). Returns
-// true when the editors changed.
-static bool syncHaEditors()
+// Applies a form's cached poll reply to its state and editors. Returns
+// false - changing nothing - when the reply is missing or malformed, or
+// when the values did not move (so an unchanged form never redraws).
+static bool applySetupPoll(int i)
 {
-    if (menuNav->getCurrentMenu() != setupMenu || menuSetupState.haEdited)
+    const String reply = controller->getPollReply(SETUP_POLLS[i].key);  // by value: c_str() of a temporary would dangle
+    const char* text = reply.c_str();
+    const SetupState& now = menuSetupState;
+    uint8_t h = 0;
+    uint8_t m = 0;
+    uint8_t s = 0;
+    int offset = 0;
+    bool changed = false;
+    switch (SETUP_POLLS[i].form)
+    {
+        case SETUP_FORM_HA:
+            changed = parseHaReply(text, &h, &m) && (h != now.haHours || m != now.haMinutes);
+            if (changed) seedHaState(&menuSetupState, h, m);
+            break;
+        case SETUP_FORM_TIME:
+            changed = parseLocalTimeReply(text, &h, &m, &s)
+                      && (h != now.timeHours || m != now.timeMinutes || s != now.timeSeconds);
+            if (changed) seedTimeState(&menuSetupState, h, m, s);
+            break;
+        case SETUP_FORM_DATE:
+            changed = parseDateReply(text, &h, &m, &s)
+                      && (h != now.dateMonth || m != now.dateDay || s != now.dateYear);
+            if (changed) seedDateState(&menuSetupState, h, m, s);
+            break;
+        case SETUP_FORM_UTC:
+            changed = parseUtcOffsetReply(text, &offset) && offset != now.utcOffset;
+            if (changed) seedUtcState(&menuSetupState, offset);
+            break;
+        default:
+            break;
+    }
+    if (!changed)
     {
         return false;
     }
-    if (millis() - lastHaRequestAt >= HA_POLL_MS)
-    {
-        enqueueCommand(":GH#");
-        lastHaRequestAt = millis();
-    }
-    if (menuNav->isEditing() || controller->getLastHATime() == lastHaSyncAt)
-    {
-        return false;
-    }
-    lastHaSyncAt = controller->getLastHATime();
-    uint8_t hours = 0;
-    uint8_t minutes = 0;
-    if (!parseHaReply(controller->getLastHA().c_str(), &hours, &minutes)
-        || (hours == menuSetupState.haHours && minutes == menuSetupState.haMinutes))
-    {
-        return false;
-    }
-    seedHaState(&menuSetupState, hours, minutes);
     char buf[8];
-    for (uint16_t id = ID_SETUP_HA_HOURS; id <= ID_SETUP_HA_MINUTES; id++)
+    for (uint16_t id = SETUP_POLLS[i].firstEditor; id <= SETUP_POLLS[i].lastEditor; id++)
     {
-        if (haEditorValue(&menuSetupState, id, buf, sizeof(buf)))
+        if (setupEditorValue(&menuSetupState, id, buf, sizeof(buf)))
         {
             menuRoot->setItemValueById(id, buf);
         }
     }
     return true;
+}
+
+// While the Setup menu is shown, keep its editors on the mount's values:
+// one poll per SETUP_POLL_MS, and each fresh reply is applied to its form
+// - unless the user has edited that form (kept until its Store action) or
+// is editing anything right now (a redraw would clobber the digit cursor;
+// the reply is kept pending and applies when the edit ends). Returns true
+// when an editor changed.
+static bool syncSetupEditors()
+{
+    if (menuNav->getCurrentMenu() != setupMenu)
+    {
+        return false;
+    }
+    if (millis() - lastPollRequestAt >= SETUP_POLL_MS)
+    {
+        enqueueCommand(SETUP_POLLS[setupPollIndex].command);
+        setupPollIndex = (setupPollIndex + 1) % SETUP_POLL_COUNT;
+        lastPollRequestAt = millis();
+    }
+    bool changed = false;
+    for (int i = 0; i < SETUP_POLL_COUNT; i++)
+    {
+        if (isFormEdited(&menuSetupState, SETUP_POLLS[i].form)
+            || controller->getPollReplyTime(SETUP_POLLS[i].key) == lastPollSyncAt[i])
+        {
+            continue;
+        }
+        if (menuNav->isEditing())
+        {
+            continue;
+        }
+        lastPollSyncAt[i] = controller->getPollReplyTime(SETUP_POLLS[i].key);
+        if (applySetupPoll(i))
+        {
+            changed = true;
+        }
+    }
+    return changed;
 }
 
 static void openMenu()
@@ -394,7 +468,7 @@ static void onMenuActivity(const char* payload)
         composeShCommand(&menuSetupState, buf, sizeof(buf));
         enqueueCommand(buf);
         enqueueCommand(":MT1#");  // ...and start tracking, like the mount's HA store
-        markHaStored(&menuSetupState);  // the next visit re-reads the mount
+        markFormStored(&menuSetupState, SETUP_FORM_HA);  // the next poll re-reads the mount
         menuNav->setActive(false);
         waitForSelectRelease = true;
     }
@@ -402,16 +476,19 @@ static void onMenuActivity(const char* payload)
     {
         composeScCommand(&menuSetupState, buf, sizeof(buf));
         enqueueCommand(buf);
+        markFormStored(&menuSetupState, SETUP_FORM_DATE);  // the next poll re-reads the mount
     }
     else if (id == ID_SETUP_TIME_STORE)
     {
         composeSlCommand(&menuSetupState, buf, sizeof(buf));
         enqueueCommand(buf);
+        markFormStored(&menuSetupState, SETUP_FORM_TIME);
     }
     else if (id == ID_SETUP_UTC_STORE)
     {
         composeSgCommand(&menuSetupState, buf, sizeof(buf));
         enqueueCommand(buf);
+        markFormStored(&menuSetupState, SETUP_FORM_UTC);
     }
 }
 
@@ -704,7 +781,7 @@ void loop()
         else if (menuNav->isActive())
         {
             bool changed = menuNav->update();
-            if (refreshFormsOnEntry() || syncHaEditors())
+            if (refreshFormsOnEntry() || syncSetupEditors())
             {
                 changed = true;
             }

@@ -1,12 +1,16 @@
-// HA seeding (src/MenuCommands.hpp): the Setup menu's HA editors show the
-// mount's hour angle, read from the cached :GH# reply (compact HHMMSS#),
-// when the Setup menu is opened. As with the Target form, edits are kept
-// until "Store & track" lets the next opening re-read the mount.
+// Setup seeding (src/MenuCommands.hpp): the Setup menu's editors show the
+// mount's hour angle, local time, date and UTC offset, read from cached
+// replies (:GH# compact HHMMSS#, :GL# HH:MM:SS#, :GC# MM/DD/YY#, :GG# sHH#)
+// whenever the Setup menu is shown. As with the Target form, edits win:
+// each form keeps the user's values until its Store action lets the menu
+// re-read the mount.
 #include "TestHarness.hpp"
 #include <unity.h>
 
 #include "MenuCommands.hpp"
 #include <string.h>
+
+// -- replies -----------------------------------------------------------------
 
 void test_parse_ha_reply_reads_hours_and_minutes()
 {
@@ -36,43 +40,120 @@ void test_parse_ha_reply_rejects_malformed_replies()
     TEST_ASSERT_EQUAL_UINT8(8, minutes);
 }
 
-void test_ha_editor_values_follow_the_state()
+void test_parse_local_time_reply()
 {
-    SetupState state;
-    initSetupState(&state);
-    state.haHours = 9;
-    state.haMinutes = 5;
-    char buf[8];
-    TEST_ASSERT_TRUE(haEditorValue(&state, ID_SETUP_HA_HOURS, buf, sizeof(buf)));
-    TEST_ASSERT_EQUAL_STRING("9", buf);
-    TEST_ASSERT_TRUE(haEditorValue(&state, ID_SETUP_HA_MINUTES, buf, sizeof(buf)));
-    TEST_ASSERT_EQUAL_STRING("5", buf);
-    TEST_ASSERT_FALSE(haEditorValue(&state, ID_SETUP_HA_STORE, buf, sizeof(buf)));
-    TEST_ASSERT_FALSE(haEditorValue(&state, ID_SETUP_TIME_HOURS, buf, sizeof(buf)));
+    uint8_t hours = 0;
+    uint8_t minutes = 0;
+    uint8_t seconds = 0;
+    TEST_ASSERT_TRUE(parseLocalTimeReply("22:45:07#", &hours, &minutes, &seconds));
+    TEST_ASSERT_EQUAL_UINT8(22, hours);
+    TEST_ASSERT_EQUAL_UINT8(45, minutes);
+    TEST_ASSERT_EQUAL_UINT8(7, seconds);
+
+    TEST_ASSERT_TRUE(parseLocalTimeReply("00:00:00", &hours, &minutes, &seconds));
+    TEST_ASSERT_EQUAL_UINT8(0, hours);
+    TEST_ASSERT_FALSE(parseLocalTimeReply("22:45#", &hours, &minutes, &seconds));
+    TEST_ASSERT_FALSE(parseLocalTimeReply("22-45-07#", &hours, &minutes, &seconds));
+    TEST_ASSERT_FALSE(parseLocalTimeReply("0", &hours, &minutes, &seconds));
+    TEST_ASSERT_EQUAL_UINT8(0, hours);  // untouched by the failures
+    TEST_ASSERT_EQUAL_UINT8(0, seconds);
 }
 
-// Seeding copies the hour angle and clears the edited flag; confirming an
-// HA editor raises it (other Setup forms do not); a store clears it again.
-void test_ha_edits_are_kept_until_stored()
+void test_parse_date_reply()
+{
+    uint8_t month = 0;
+    uint8_t day = 0;
+    uint8_t year = 0;
+    TEST_ASSERT_TRUE(parseDateReply("11/30/26#", &month, &day, &year));
+    TEST_ASSERT_EQUAL_UINT8(11, month);
+    TEST_ASSERT_EQUAL_UINT8(30, day);
+    TEST_ASSERT_EQUAL_UINT8(26, year);
+
+    TEST_ASSERT_TRUE(parseDateReply("01/02/00", &month, &day, &year));
+    TEST_ASSERT_EQUAL_UINT8(1, month);
+    TEST_ASSERT_EQUAL_UINT8(0, year);
+    TEST_ASSERT_FALSE(parseDateReply("11/30#", &month, &day, &year));
+    TEST_ASSERT_FALSE(parseDateReply("11-30-26#", &month, &day, &year));
+    TEST_ASSERT_FALSE(parseDateReply("0", &month, &day, &year));
+    TEST_ASSERT_EQUAL_UINT8(1, month);
+}
+
+void test_parse_utc_offset_reply()
+{
+    int offset = 99;
+    TEST_ASSERT_TRUE(parseUtcOffsetReply("-08#", &offset));
+    TEST_ASSERT_EQUAL_INT(-8, offset);
+    TEST_ASSERT_TRUE(parseUtcOffsetReply("+00#", &offset));
+    TEST_ASSERT_EQUAL_INT(0, offset);
+    TEST_ASSERT_TRUE(parseUtcOffsetReply("+2#", &offset));  // unpadded hours accepted
+    TEST_ASSERT_EQUAL_INT(2, offset);
+    TEST_ASSERT_FALSE(parseUtcOffsetReply("08#", &offset));
+    TEST_ASSERT_FALSE(parseUtcOffsetReply("-#", &offset));
+    TEST_ASSERT_FALSE(parseUtcOffsetReply("0", &offset));
+    TEST_ASSERT_EQUAL_INT(2, offset);
+}
+
+// -- editor values -----------------------------------------------------------
+
+void test_setup_editor_values_follow_the_state()
 {
     SetupState state;
     initSetupState(&state);
-    TEST_ASSERT_FALSE(state.haEdited);
+    seedHaState(&state, 9, 5);
+    seedDateState(&state, 11, 30, 26);
+    seedTimeState(&state, 22, 45, 7);
+    seedUtcState(&state, -8);
+    char buf[8];
+    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_HA_HOURS, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("9", buf);
+    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_HA_MINUTES, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("5", buf);
+    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_DATE_MONTH, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("11", buf);
+    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_DATE_YEAR, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("26", buf);
+    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_TIME_SECONDS, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("7", buf);
+    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_UTC, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("-8", buf);
+    // Store actions and other menus' items are not editors.
+    TEST_ASSERT_FALSE(setupEditorValue(&state, ID_SETUP_HA_STORE, buf, sizeof(buf)));
+    TEST_ASSERT_FALSE(setupEditorValue(&state, ID_TARGET_RA_HOURS, buf, sizeof(buf)));
+}
+
+// -- edits win until stored ---------------------------------------------------
+
+// Seeding copies the values and clears the form's edited bit; confirming
+// an editor raises only its own form's bit; a store clears it again.
+void test_edits_are_kept_per_form_until_stored()
+{
+    SetupState state;
+    initSetupState(&state);
+    TEST_ASSERT_EQUAL_UINT8(0, state.editedForms);
 
     seedHaState(&state, 9, 15);
     TEST_ASSERT_EQUAL_UINT8(9, state.haHours);
     TEST_ASSERT_EQUAL_UINT8(15, state.haMinutes);
-    TEST_ASSERT_FALSE(state.haEdited);
+    TEST_ASSERT_FALSE(isFormEdited(&state, SETUP_FORM_HA));
 
     TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_TIME_HOURS, "22"));
-    TEST_ASSERT_FALSE(state.haEdited);
+    TEST_ASSERT_FALSE(isFormEdited(&state, SETUP_FORM_HA));
+    TEST_ASSERT_TRUE(isFormEdited(&state, SETUP_FORM_TIME));
 
     TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_HA_MINUTES, "30"));
-    TEST_ASSERT_TRUE(state.haEdited);
+    TEST_ASSERT_TRUE(isFormEdited(&state, SETUP_FORM_HA));
     TEST_ASSERT_EQUAL_UINT8(30, state.haMinutes);
 
-    markHaStored(&state);
-    TEST_ASSERT_FALSE(state.haEdited);
+    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_UTC, "-5"));
+    TEST_ASSERT_TRUE(isFormEdited(&state, SETUP_FORM_UTC));
+
+    markFormStored(&state, SETUP_FORM_HA);
+    TEST_ASSERT_FALSE(isFormEdited(&state, SETUP_FORM_HA));
+    TEST_ASSERT_TRUE(isFormEdited(&state, SETUP_FORM_TIME));  // untouched
+    TEST_ASSERT_TRUE(isFormEdited(&state, SETUP_FORM_UTC));
+
+    // A store action is not an editor: confirming it changes nothing.
+    TEST_ASSERT_FALSE(updateSetupState(&state, ID_SETUP_TIME_STORE, "1"));
 }
 
 int main()
@@ -80,7 +161,10 @@ int main()
     UNITY_BEGIN();
     RUN_TEST(test_parse_ha_reply_reads_hours_and_minutes);
     RUN_TEST(test_parse_ha_reply_rejects_malformed_replies);
-    RUN_TEST(test_ha_editor_values_follow_the_state);
-    RUN_TEST(test_ha_edits_are_kept_until_stored);
+    RUN_TEST(test_parse_local_time_reply);
+    RUN_TEST(test_parse_date_reply);
+    RUN_TEST(test_parse_utc_offset_reply);
+    RUN_TEST(test_setup_editor_values_follow_the_state);
+    RUN_TEST(test_edits_are_kept_per_form_until_stored);
     return UNITY_END();
 }

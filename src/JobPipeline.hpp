@@ -15,6 +15,19 @@ const unsigned long REPLY_TIMEOUT_MS = 2000;
 // or answers with nothing - must not cost the full timeout.
 const unsigned long NO_ANSWER_SILENCE_MS = 300;
 
+// The Setup menu's poll commands and the cache key (the two letters after
+// the colon) their replies are stored under: :GH# hour angle, :GL# local
+// time, :GC# date, :GG# UTC offset. Returns nullptr for anything else -
+// note :GM# is the site name in this firmware, not a time.
+inline const char* pollKeyFor(const String& command)
+{
+    if (command.startsWith(":GH")) return "GH";
+    if (command.startsWith(":GL")) return "GL";
+    if (command.startsWith(":GC")) return "GC";
+    if (command.startsWith(":GG")) return "GG";
+    return nullptr;
+}
+
 // Processes queued MessageJobs against the mount: one job in flight at a
 // time; replies are routed back to the job's source (client serial or the
 // controller). Extracted from main.cpp's loop() so it can be unit-tested.
@@ -93,11 +106,12 @@ public:
                         {
                             _controller->setLastXGM(reply);
                         }
-                        // Cache the hour angle for both sources: the Setup
-                        // menu's HA editors show it (seeded while open).
-                        else if (_activeJob->getCommand().startsWith(":GH"))
+                        // Cache the Setup menu's polls for both sources: the
+                        // menu's editors follow these replies (see
+                        // Controller::cachePollReply).
+                        else if (pollKeyFor(_activeJob->getCommand()) != nullptr)
                         {
-                            _controller->setLastHA(reply, millis());
+                            _controller->cachePollReply(pollKeyFor(_activeJob->getCommand()), reply, millis());
                         }
 
                         if (_activeJob->getSource() == JobSource::FromClient)
