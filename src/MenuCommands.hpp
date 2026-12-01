@@ -83,9 +83,13 @@ struct SkyCoordinate
 };
 
 // The Target form's editor state, updated from each item's confirm.
+// `edited` is set by the first confirmed edit after a seed and cleared by
+// markTargetSlewn(): while it is set, entering the form keeps the user's
+// values; once clear, the next entry re-reads the scope's position.
 struct TargetState
 {
     SkyCoordinate target;
+    bool edited;
 };
 
 // The Setup forms' editor state (HA, date, time, UTC offset), updated from
@@ -231,7 +235,8 @@ inline void initTargetState(TargetState* state)
 }
 
 // Applies a Target editor item's confirmed value to the state; returns
-// false when the id is not part of the form.
+// false when the id is not part of the form. A confirmed edit makes the
+// form "edited": entering it again keeps the user's values.
 inline bool updateTargetState(TargetState* state, uint16_t id, const char* value)
 {
     if (state == nullptr || value == nullptr)
@@ -241,13 +246,119 @@ inline bool updateTargetState(TargetState* state, uint16_t id, const char* value
     long v = atol(value);
     switch (id)
     {
-        case ID_TARGET_RA_HOURS:    state->target.raHours = (uint8_t) v; return true;
-        case ID_TARGET_RA_MINUTES:  state->target.raMinutes = (uint8_t) v; return true;
-        case ID_TARGET_RA_SECONDS:  state->target.raSeconds = (uint8_t) v; return true;
-        case ID_TARGET_DEC_SIGN:    state->target.decNegative = (strcmp(value, "ON") == 0); return true;
-        case ID_TARGET_DEC_DEGREES: state->target.decDegrees = (uint8_t) v; return true;
-        case ID_TARGET_DEC_MINUTES: state->target.decMinutes = (uint8_t) v; return true;
-        case ID_TARGET_DEC_SECONDS: state->target.decSeconds = (uint8_t) v; return true;
+        case ID_TARGET_RA_HOURS:    state->target.raHours = (uint8_t) v; break;
+        case ID_TARGET_RA_MINUTES:  state->target.raMinutes = (uint8_t) v; break;
+        case ID_TARGET_RA_SECONDS:  state->target.raSeconds = (uint8_t) v; break;
+        case ID_TARGET_DEC_SIGN:    state->target.decNegative = (strcmp(value, "ON") == 0); break;
+        case ID_TARGET_DEC_DEGREES: state->target.decDegrees = (uint8_t) v; break;
+        case ID_TARGET_DEC_MINUTES: state->target.decMinutes = (uint8_t) v; break;
+        case ID_TARGET_DEC_SECONDS: state->target.decSeconds = (uint8_t) v; break;
+        default: return false;
+    }
+    state->edited = true;
+    return true;
+}
+
+// Seeds the form from a scope position; the form counts as unedited until
+// the user confirms a change.
+inline void seedTargetState(TargetState* state, const SkyCoordinate& here)
+{
+    if (state == nullptr)
+    {
+        return;
+    }
+    state->target = here;
+    state->edited = false;
+}
+
+// A slew to the target was commanded: the next entry into the form
+// re-reads the scope's position instead of keeping the slewed values.
+inline void markTargetSlewn(TargetState* state)
+{
+    if (state != nullptr)
+    {
+        state->edited = false;
+    }
+}
+
+inline bool allDigits(const char* s, size_t n)
+{
+    for (size_t i = 0; i < n; i++)
+    {
+        if (s[i] < '0' || s[i] > '9')
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline uint8_t twoDigits(const char* s)
+{
+    return (uint8_t) ((s[0] - '0') * 10 + (s[1] - '0'));
+}
+
+// Reads the scope's current position out of a cached :GX# reply:
+// comma-separated fields, the compact RA (HHMMSS) sixth and the compact DEC
+// (±DDMMSS) seventh. Returns false - leaving *out untouched - when the
+// reply carries no such fields (no mount, a partial reply).
+inline bool parseGxPosition(const char* gx, SkyCoordinate* out)
+{
+    if (gx == nullptr || out == nullptr)
+    {
+        return false;
+    }
+    SkyCoordinate here;
+    const char* p = gx;
+    for (int field = 0; field <= 6 && p != nullptr; field++)
+    {
+        const char* end = strchr(p, ',');
+        const size_t len = end != nullptr ? (size_t) (end - p) : strlen(p);
+        if (field == 5)
+        {
+            if (len != 6 || !allDigits(p, 6))
+            {
+                return false;
+            }
+            here.raHours = twoDigits(p);
+            here.raMinutes = twoDigits(p + 2);
+            here.raSeconds = twoDigits(p + 4);
+        }
+        else if (field == 6)
+        {
+            if (len != 7 || (p[0] != '+' && p[0] != '-') || !allDigits(p + 1, 6))
+            {
+                return false;
+            }
+            here.decNegative = (p[0] == '-');
+            here.decDegrees = twoDigits(p + 1);
+            here.decMinutes = twoDigits(p + 3);
+            here.decSeconds = twoDigits(p + 5);
+            *out = here;
+            return true;
+        }
+        p = end != nullptr ? end + 1 : nullptr;
+    }
+    return false;
+}
+
+// Formats a Target editor's value string (as Menu::setItemValueById takes
+// it) for a coordinate; returns false for ids outside the Target form.
+inline bool targetEditorValue(const SkyCoordinate& c, uint16_t id, char* out, size_t outSize)
+{
+    if (out == nullptr || outSize == 0)
+    {
+        return false;
+    }
+    switch (id)
+    {
+        case ID_TARGET_RA_HOURS:    snprintf(out, outSize, "%u", c.raHours); return true;
+        case ID_TARGET_RA_MINUTES:  snprintf(out, outSize, "%u", c.raMinutes); return true;
+        case ID_TARGET_RA_SECONDS:  snprintf(out, outSize, "%u", c.raSeconds); return true;
+        case ID_TARGET_DEC_SIGN:    strncpy(out, c.decNegative ? "ON" : "OFF", outSize); out[outSize - 1] = '\0'; return true;
+        case ID_TARGET_DEC_DEGREES: snprintf(out, outSize, "%u", c.decDegrees); return true;
+        case ID_TARGET_DEC_MINUTES: snprintf(out, outSize, "%u", c.decMinutes); return true;
+        case ID_TARGET_DEC_SECONDS: snprintf(out, outSize, "%u", c.decSeconds); return true;
         default: return false;
     }
 }

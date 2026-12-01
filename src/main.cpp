@@ -44,6 +44,11 @@ SDD1306OLED128x64* lcd = nullptr;
 RotaryEncoder* rotaryInput = nullptr;
 MenuNavigator* menuNav = nullptr;
 Menu* menuRoot = nullptr;
+// The Target form (found by id after each menu build) and the menu the
+// navigator showed on the previous pass: entering the Target form seeds
+// it from the scope unless it holds un-slewned edits (TargetState::edited).
+static Menu* targetMenu = nullptr;
+static Menu* lastCurrentMenu = nullptr;
 StatusRefresher statusRefresher(controller);
 bool waitForSelectRelease = false;
 long lastRender = 0;
@@ -63,9 +68,44 @@ static RotaryAsJogInput<RotaryEncoder> rotaryAsJog;
 // a redraw when input moved something, so without this the screen would keep
 // showing the previous content (status screen, or the jog screen after the
 // exit long-press) until the dial turned - which read as "jog won't exit".
+// Seeds the Target editors and the pending target from the scope's cached
+// position. False - and nothing changed - when no :GX# reply is cached yet
+// (no mount): the form keeps whatever it shows.
+static bool seedTargetFromScope()
+{
+    SkyCoordinate here;
+    if (!parseGxPosition(controller->getLastGX().c_str(), &here))
+    {
+        return false;
+    }
+    seedTargetState(&menuTargetState, here);
+    char buf[8];
+    for (uint16_t id = ID_TARGET_RA_HOURS; id <= ID_TARGET_DEC_SECONDS; id++)
+    {
+        if (targetEditorValue(here, id, buf, sizeof(buf)))
+        {
+            menuRoot->setItemValueById(id, buf);
+        }
+    }
+    return true;
+}
+
+// Call whenever the navigator may have changed menus. Entering the Target
+// form seeds it unless the user has un-slewned edits there. Returns true
+// when the form changed, so the caller redraws.
+static bool refreshTargetOnEntry()
+{
+    Menu* current = menuNav->getCurrentMenu();
+    const bool entered = (current == targetMenu) && (lastCurrentMenu != targetMenu);
+    lastCurrentMenu = current;
+    return entered && !menuTargetState.edited && seedTargetFromScope();
+}
+
 static void openMenu()
 {
     menuNav->setActive(true);
+    lastCurrentMenu = nullptr;  // reopening on the Target form is entering it
+    refreshTargetOnEntry();
     lcd->clear();
     menuNav->render();
     lcd->display();
@@ -109,6 +149,8 @@ static void onMenuActivity(const char* payload);  // forward: used by the builde
 // Builds a navigator from the (possibly hardware-gated) menu definition.
 // Builders and menus leak by design: the menu is built twice per session at
 // most (boot, and the hardware-profile rebuild).
+static Menu* findSubmenu(Menu* menu, uint16_t id);
+
 static MenuNavigator* buildMenuNavigator(const char* xgmProfile)
 {
     String def = buildMenuDef(xgmProfile);
@@ -122,9 +164,37 @@ static MenuNavigator* buildMenuNavigator(const char* xgmProfile)
     }
     builder->getRootMenu()->setOnMenuActivity(onMenuActivity);
     menuRoot = builder->getRootMenu();
+    targetMenu = findSubmenu(menuRoot, ID_SUB_TARGET);
     MenuNavigator* nav = new MenuNavigator(menuRoot, rotaryInput, lcd);
     nav->setActive(false);
     return nav;
+}
+
+// The submenu an item with this id opens, anywhere in the tree.
+static Menu* findSubmenu(Menu* menu, uint16_t id)
+{
+    if (menu == nullptr)
+    {
+        return nullptr;
+    }
+    for (uint8_t i = 0; i < menu->getItemCount(); i++)
+    {
+        MenuItem* item = menu->getItem(i);
+        if (item == nullptr)
+        {
+            continue;
+        }
+        if (item->getId() == id)
+        {
+            return item->getChildMenu();
+        }
+        Menu* found = findSubmenu(item->getChildMenu(), id);
+        if (found != nullptr)
+        {
+            return found;
+        }
+    }
+    return nullptr;
 }
 
 static void enqueueCommand(const char* command)
@@ -246,6 +316,7 @@ static void onMenuActivity(const char* payload)
         SkyCoordinate coord;
         targetCoordinate(&menuTargetState, &coord);
         enqueueSlew(&coord);
+        markTargetSlewn(&menuTargetState);  // next entry re-reads the scope
         menuNav->setActive(false);
         waitForSelectRelease = true;
     }
@@ -576,7 +647,12 @@ void loop()
         }
         else if (menuNav->isActive())
         {
-            if (menuNav->update())
+            bool changed = menuNav->update();
+            if (refreshTargetOnEntry())
+            {
+                changed = true;
+            }
+            if (changed)
             {
                 lcd->clear();
                 menuNav->render();
