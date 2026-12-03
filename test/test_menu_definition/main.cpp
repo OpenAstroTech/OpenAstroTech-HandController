@@ -173,6 +173,41 @@ void test_setup_edits_the_location()
     TEST_ASSERT_TRUE(contains(def, "Action, 443, \"Store location\""));
 }
 
+// The idle screen's optional boxes follow the hardware profile: no focuser
+// means no FOC box (NO_FOC must not read as FOC), no AutoPA steppers means
+// no ALT/AZ boxes. Without a profile nothing optional is drawn.
+void test_status_boxes_follow_the_hardware_profile()
+{
+    const char* bare = "ESP32,28BYJ|16|4096.00,28BYJ|16|4096.00,NO_GPS,NO_AZ_ALT,NO_GYRO,NO_LCD,NO_INFO_DISP,NO_FOC,NO_HSAH,NO_HSAV,";
+    StatusBoxes boxes = statusBoxesFor(bare);
+    TEST_ASSERT_FALSE(boxes.focus);
+    TEST_ASSERT_FALSE(boxes.alt);
+    TEST_ASSERT_FALSE(boxes.az);
+
+    const char* full = "ESP32,NEMA|16|200.00,NEMA|16|200.00,GPS,AUTO_AZ_ALT,GYRO,NO_LCD,INFO_I2C_SSD1306_128x64,FOC,HSAH,HSAV,ENDSW,";
+    boxes = statusBoxesFor(full);
+    TEST_ASSERT_TRUE(boxes.focus);
+    TEST_ASSERT_TRUE(boxes.alt);
+    TEST_ASSERT_TRUE(boxes.az);
+
+    boxes = statusBoxesFor("ESP32,X,X,NO_GPS,AUTO_AZ,NO_GYRO,NO_LCD,NO_INFO_DISP,NO_FOC,NO_HSAH,NO_HSAV,");
+    TEST_ASSERT_TRUE(boxes.az);
+    TEST_ASSERT_FALSE(boxes.alt);
+    TEST_ASSERT_FALSE(boxes.focus);
+
+    boxes = statusBoxesFor("ESP32,X,X,NO_GPS,AUTO_ALT,NO_GYRO,NO_LCD,NO_INFO_DISP,FOC,NO_HSAH,NO_HSAV,");
+    TEST_ASSERT_FALSE(boxes.az);
+    TEST_ASSERT_TRUE(boxes.alt);
+    TEST_ASSERT_TRUE(boxes.focus);
+
+    boxes = statusBoxesFor(nullptr);
+    TEST_ASSERT_FALSE(boxes.focus);
+    TEST_ASSERT_FALSE(boxes.alt);
+    TEST_ASSERT_FALSE(boxes.az);
+    boxes = statusBoxesFor("");
+    TEST_ASSERT_FALSE(boxes.focus);
+}
+
 // A reflexive press on a confirm screen must be the safe one: "No" first.
 void test_confirm_cursors_land_on_no()
 {
@@ -199,6 +234,7 @@ int main()
     RUN_TEST(test_utc_offset_editor_spans_the_sign);
     RUN_TEST(test_def_parses_structurally);
     RUN_TEST(test_setup_edits_the_location);
+    RUN_TEST(test_status_boxes_follow_the_hardware_profile);
     RUN_TEST(test_confirm_cursors_land_on_no);
     return UNITY_END();
 }

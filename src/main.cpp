@@ -603,16 +603,28 @@ static void renderStatusScreen()
 
     lcd->clear();
 
-    // Stepper-state boxes, filled while the axis runs. The mount shows a
-    // GDE box instead of FOC; guiding is not part of the :GX# reply, but
-    // the focuser is.
+    // Stepper-state boxes, filled while the axis runs, laid out at the
+    // mount's positions. RA, DEC and TRK are always there; ALT, AZ and FOC
+    // only when the hardware profile says the mount has them. The mount
+    // shows a GDE box instead of FOC; guiding is not part of the :GX#
+    // reply, but the focuser is.
+    const StatusBoxes boxes = statusBoxesFor(controller->getLastXGM().c_str());
     lcd->setCurrentFont(Bitmap5x7);
     lcd->drawStateRect("RA", axisActive(0), 0, 15, 0);
     lcd->drawStateRect("DEC", axisActive(1), 16, 21, 0);
-    lcd->drawStateRect("ALT", axisActive(4), 38, 21, 0);
-    lcd->drawStateRect("AZ", axisActive(3), 60, 16, 0);
+    if (boxes.alt)
+    {
+        lcd->drawStateRect("ALT", axisActive(4), 38, 21, 0);
+    }
+    if (boxes.az)
+    {
+        lcd->drawStateRect("AZ", axisActive(3), 60, 16, 0);
+    }
     lcd->drawStateRect("TRK", axisActive(2), 77, 23, 0);
-    lcd->drawStateRect("FOC", axisActive(5), 101, 21, 0);
+    if (boxes.focus)
+    {
+        lcd->drawStateRect("FOC", axisActive(5), 101, 21, 0);
+    }
 
     // Status line with the bouncing pixel.
     String state = (fieldCount > 0 && fields[0].length() > 0) ? fields[0]

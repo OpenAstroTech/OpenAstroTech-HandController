@@ -57,6 +57,26 @@ inline bool xgmHasAlt(const char* xgm)
     return xgmHasField(xgm, "AUTO_ALT") || xgmHasField(xgm, "AUTO_AZ_ALT");
 }
 
+// The idle screen's optional stepper boxes. RA, DEC and TRK are always
+// drawn; ALT and AZ only when their stepper exists (the AutoPA fields), FOC
+// only when a focuser is enabled. Without a profile nothing optional is
+// drawn - the mount's own InfoDisplay likewise omits what it lacks.
+struct StatusBoxes
+{
+    bool alt;
+    bool az;
+    bool focus;
+};
+
+inline StatusBoxes statusBoxesFor(const char* xgm)
+{
+    StatusBoxes boxes;
+    boxes.alt   = xgmHasAlt(xgm);
+    boxes.az    = xgmHasAz(xgm);
+    boxes.focus = xgmHasField(xgm, "FOC");
+    return boxes;
+}
+
 // Builds the menu definition. xgm is the cached :XGM# reply (# stripped) or
 // nullptr/empty for "hardware unknown": the full menu, since a missing
 // profile must not permanently hide features of a mount that has them.
