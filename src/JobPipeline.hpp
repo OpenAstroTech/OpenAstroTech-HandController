@@ -129,6 +129,11 @@ public:
                         // Cache the Setup menu's polls for both sources: the
                         // menu's editors follow these replies (see
                         // Controller::cachePollReply).
+                        // Cache the mount's firmware version for the idle screen.
+                        else if (_activeJob->getCommand().startsWith(":GVN"))
+                        {
+                            _controller->setLastFWVersion(reply);
+                        }
                         else if (pollKeyFor(_activeJob->getCommand()) != nullptr)
                         {
                             _controller->cachePollReply(pollKeyFor(_activeJob->getCommand()), reply, millis());

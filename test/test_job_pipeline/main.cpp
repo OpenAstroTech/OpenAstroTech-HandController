@@ -187,6 +187,30 @@ void test_client_xgm_passthrough_is_cached_too()
     TEST_ASSERT_EQUAL_STRING(BENCH_XGM_REPLY, controller->getLastXGM().c_str());
 }
 
+// :GVN# (the mount's firmware version, e.g. "v1.14.1#") is cached for both
+// sources for the idle screen's link strip.
+static const char* BENCH_GVN_REPLY = "v1.14.1#";
+
+void test_firmware_version_reply_is_cached_for_both_sources()
+{
+    resetPipeline();
+    TEST_ASSERT_EQUAL_STRING("", controller->getLastFWVersion().c_str());
+
+    queue->enqueue(new MessageJob(":GVN#", JobSource::FromController));
+    tick();
+    mount.feed(BENCH_GVN_REPLY);
+    tick();
+    TEST_ASSERT_EQUAL_STRING(BENCH_GVN_REPLY, controller->getLastFWVersion().c_str());
+    TEST_ASSERT_EQUAL_STRING("", Serial.output.c_str());
+
+    queue->enqueue(new MessageJob(":GVN#", JobSource::FromClient));
+    tick();
+    mount.feed(BENCH_GVN_REPLY);
+    tick();
+    TEST_ASSERT_EQUAL_STRING(BENCH_GVN_REPLY, Serial.output.c_str());
+    TEST_ASSERT_EQUAL_STRING(BENCH_GVN_REPLY, controller->getLastFWVersion().c_str());
+}
+
 void test_stale_mount_bytes_are_discarded_while_idle()
 {
     resetPipeline();
@@ -455,6 +479,7 @@ int main()
     RUN_TEST(test_controller_gx_reply_is_cached_for_status_screen);
     RUN_TEST(test_controller_xgm_reply_is_cached_for_hardware_gating);
     RUN_TEST(test_client_xgm_passthrough_is_cached_too);
+    RUN_TEST(test_firmware_version_reply_is_cached_for_both_sources);
     RUN_TEST(test_controller_poll_reply_is_cached);
     RUN_TEST(test_client_poll_passthrough_is_cached_too);
     RUN_TEST(test_date_and_utc_offset_polls_are_cached);

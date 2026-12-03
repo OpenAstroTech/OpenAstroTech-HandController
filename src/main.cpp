@@ -319,6 +319,7 @@ static void previewMenu()
 // moments after this controller boots), then the menu rebuilds once from
 // the reply (MenuDefinition omits the blocks the mount lacks).
 static unsigned long lastXGMAttempt = 0;
+static unsigned long lastFWVersionAttempt = 0;  // :GVN#, same retry cadence
 static const unsigned long XGM_RETRY_MS = 2000;
 static bool menuRebuiltFromXGM = false;
 // The USB umount callback runs on core1 (USBHost.task()); an Arduino
@@ -670,11 +671,26 @@ static void renderStatusScreen()
     lcd->getDisplayDevice()->drawString(8, 24, raText);
     lcd->getDisplayDevice()->drawString(0, 42, decText);
 
-    // Bottom strip (the 3x5 font has no lowercase). The version is
-    // right-aligned so no digit is clipped at the display edge.
+    // Bottom strip (the 3x5 font has no lowercase). Left: the link - the
+    // mount's firmware version (:GVN#, e.g. "v1.14.1", uppercased here)
+    // once it answered, "MOUNT" while connected but not yet known, "NO
+    // MOUNT" otherwise. The HC version is right-aligned so no digit is
+    // clipped at the display edge.
     lcd->setCurrentFont(Bitmap3x5);
     OLEDDisplay* dev = lcd->getDisplayDevice();
-    dev->drawString(0, 59, connected ? "MOUNT" : "----");
+    String mountLabel = "NO MOUNT";
+    if (connected)
+    {
+        mountLabel = "MOUNT";
+        String fw = controller->getLastFWVersion();
+        fw.replace("#", "");
+        fw.toUpperCase();
+        if (fw.length() > 0)
+        {
+            mountLabel += " " + fw;
+        }
+    }
+    dev->drawString(0, 59, mountLabel.c_str());
     String hcVersion = String("HC ") + VERSION;
     dev->drawString(128 - (int) dev->getStringWidth(hcVersion.c_str()), 59, hcVersion.c_str());
 
@@ -795,10 +811,13 @@ void loop()
         if (xgmProfileCleared)
         {
             // A mount was unplugged (flag from the core1 umount callback):
-            // drop the profile so the query below refetches it.
+            // drop the profile so the query below refetches it, and the
+            // firmware version with it.
             xgmProfileCleared = false;
             controller->setLastXGM("");
+            controller->setLastFWVersion("");
             lastXGMAttempt = 0;
+            lastFWVersionAttempt = 0;
             menuRebuiltFromXGM = false;
         }
 
@@ -807,6 +826,14 @@ void loop()
         {
             lastXGMAttempt = millis();
             enqueueCommand(":XGM#");
+        }
+        // The mount's firmware version for the idle screen, same retry: the
+        // first request after boot can be lost to the silence give-up too.
+        if (mountSerial->connected() && controller->getLastFWVersion().length() == 0
+            && millis() - lastFWVersionAttempt >= XGM_RETRY_MS)
+        {
+            lastFWVersionAttempt = millis();
+            enqueueCommand(":GVN#");
         }
         // The rebuild waits for a closed menu and jog: swapping the menu
         // out from under the user would drop their position mid-navigation
