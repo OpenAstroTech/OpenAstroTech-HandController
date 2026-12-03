@@ -131,13 +131,8 @@ inline String buildMenuDef(const char* xgm)
 
         "    Action, 103, \"Unpark\"\n"
         "    Submenu, 20, \"Target\"\n"
-        "      IntegerRanged, 200, \"RA hours\", 0, 23\n"
-        "      IntegerRanged, 201, \"RA minutes\", 0, 59\n"
-        "      IntegerRanged, 202, \"RA seconds\", 0, 59\n"
-        "      Toggle, 203, \"DEC negative\"\n"
-        "      IntegerRanged, 204, \"DEC degrees\", 0, 89\n"
-        "      IntegerRanged, 205, \"DEC minutes\", 0, 59\n"
-        "      IntegerRanged, 206, \"DEC seconds\", 0, 59\n"
+        "      MultiInteger, 200, \"RA\", 0, 23, \"h\", 0, 59, \"m\", 0, 59, \"s\"\n"
+        "      MultiInteger, 204, \"DEC\", \xC2\xB1, 0, 90, \"\xC2\xB0\", 0, 59, \"'\", 0, 59, \"\\\"\"\n"
         "      Action, 207, \"Slew\"\n");
 
     def += F("  Submenu, 30, \"Align\"\n");
@@ -171,25 +166,16 @@ inline String buildMenuDef(const char* xgm)
 
     def += F(
         "  Submenu, 40, \"Setup\"\n"
-        "    IntegerRanged, 402, \"HA hours\", 0, 23\n"
-        "    IntegerRanged, 403, \"HA minutes\", 0, 59\n"
+        "    MultiInteger, 402, \"HA\", 0, 23, \"h\", 0, 59, \"m\"\n"
         "    Action, 404, \"Store & track\"\n"
-        "    IntegerRanged, 410, \"Month\", 1, 12\n"
-        "    IntegerRanged, 411, \"Day\", 1, 31\n"
-        "    IntegerRanged, 412, \"Year\", 0, 99\n"
+        "    MultiInteger, 410, \"Date\", 1, 12, \"/\", 1, 31, \"/\", 0, 99, \"\"\n"
         "    Action, 413, \"Store date\"\n"
-        "    IntegerRanged, 420, \"Hours\", 0, 23\n"
-        "    IntegerRanged, 421, \"Minutes\", 0, 59\n"
-        "    IntegerRanged, 422, \"Seconds\", 0, 59\n"
+        "    MultiInteger, 420, \"Time\", 0, 23, \":\", 0, 59, \":\", 0, 59, \"\"\n"
         "    Action, 423, \"Store time\"\n"
         "    IntegerRanged, 430, \"UTC offset\", -12, 12\n"
         "    Action, 431, \"Store UTC\"\n"
-        "    IntegerRanged, 440, \"Lat degrees\", 0, 90\n"
-        "    IntegerRanged, 441, \"Lat minutes\", 0, 59\n"
-        "    Toggle, 442, \"Lat south\"\n"
-        "    IntegerRanged, 450, \"Lon degrees\", 0, 180\n"
-        "    IntegerRanged, 451, \"Lon minutes\", 0, 59\n"
-        "    Toggle, 452, \"Lon east\"\n"
+        "    MultiInteger, 440, \"Lat\", \xC2\xB1, 0, 90, \"\xC2\xB0\", 0, 59, \"'\"\n"
+        "    MultiInteger, 450, \"Lon\", \xC2\xB1, 0, 180, \"\xC2\xB0\", 0, 59, \"'\"\n"
         "    Action, 443, \"Store location\"\n");
 
     if (hasFoc)

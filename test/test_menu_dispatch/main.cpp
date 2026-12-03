@@ -47,7 +47,8 @@ void test_non_mount_ids_map_to_null()
     TEST_ASSERT_NULL(menuIdToCommand(ID_GOTO_PARK_Q));
     TEST_ASSERT_NULL(menuIdToCommand(ID_GOTO_PARK_NO));
     TEST_ASSERT_NULL(menuIdToCommand(ID_SUB_TARGET));
-    TEST_ASSERT_NULL(menuIdToCommand(ID_TARGET_RA_HOURS));
+    TEST_ASSERT_NULL(menuIdToCommand(ID_TARGET_RA));
+    TEST_ASSERT_NULL(menuIdToCommand(ID_TARGET_DEC));
     TEST_ASSERT_NULL(menuIdToCommand(ID_TARGET_SLEW));  // composite
     TEST_ASSERT_NULL(menuIdToCommand(ID_SUB_ALIGN));
     TEST_ASSERT_NULL(menuIdToCommand(ID_ALIGN_AUTOHOME_RA_Q));
@@ -55,7 +56,7 @@ void test_non_mount_ids_map_to_null()
     TEST_ASSERT_NULL(menuIdToCommand(ID_ALIGN_AUTOHOME_DEC_Q));
     TEST_ASSERT_NULL(menuIdToCommand(ID_ALIGN_AUTOHOME_DEC_NO));
     TEST_ASSERT_NULL(menuIdToCommand(ID_SUB_SETUP));
-    TEST_ASSERT_NULL(menuIdToCommand(ID_SETUP_HA_HOURS));
+    TEST_ASSERT_NULL(menuIdToCommand(ID_SETUP_HA));
     TEST_ASSERT_NULL(menuIdToCommand(ID_SETUP_HA_STORE));  // composite
     TEST_ASSERT_NULL(menuIdToCommand(ID_SETUP_DATE_STORE));
     TEST_ASSERT_NULL(menuIdToCommand(ID_SETUP_TIME_STORE));
@@ -151,19 +152,14 @@ void test_poi_options_resolve_to_coordinates()
     TEST_ASSERT_FALSE(poiCoordinates(nullptr, &coord));
 }
 
-// The Target form: editor confirms update the state, Slew composes from it.
+// The Target form: MultiInteger confirms update the state, Slew composes from it.
 void test_target_state_collects_editor_values()
 {
     TargetState state;
     initTargetState(&state);
 
-    TEST_ASSERT_TRUE(updateTargetState(&state, ID_TARGET_RA_HOURS, "2"));
-    TEST_ASSERT_TRUE(updateTargetState(&state, ID_TARGET_RA_MINUTES, "30"));
-    TEST_ASSERT_TRUE(updateTargetState(&state, ID_TARGET_RA_SECONDS, "5"));
-    TEST_ASSERT_TRUE(updateTargetState(&state, ID_TARGET_DEC_SIGN, "ON"));
-    TEST_ASSERT_TRUE(updateTargetState(&state, ID_TARGET_DEC_DEGREES, "45"));
-    TEST_ASSERT_TRUE(updateTargetState(&state, ID_TARGET_DEC_MINUTES, "30"));
-    TEST_ASSERT_TRUE(updateTargetState(&state, ID_TARGET_DEC_SECONDS, "0"));
+    TEST_ASSERT_TRUE(updateTargetState(&state, ID_TARGET_RA, "2|30|5"));
+    TEST_ASSERT_TRUE(updateTargetState(&state, ID_TARGET_DEC, "-45|30|0"));
 
     SkyCoordinate coord;
     targetCoordinate(&state, &coord);
@@ -175,12 +171,23 @@ void test_target_state_collects_editor_values()
     TEST_ASSERT_EQUAL_UINT8(30, coord.decMinutes);
     TEST_ASSERT_EQUAL_UINT8(0, coord.decSeconds);
 
-    TEST_ASSERT_TRUE(updateTargetState(&state, ID_TARGET_DEC_SIGN, "OFF"));
+    // Negative zero preserves sign; positive clears it.
+    TEST_ASSERT_TRUE(updateTargetState(&state, ID_TARGET_DEC, "-0|15|30"));
+    targetCoordinate(&state, &coord);
+    TEST_ASSERT_TRUE(coord.decNegative);
+    TEST_ASSERT_EQUAL_UINT8(0, coord.decDegrees);
+    TEST_ASSERT_EQUAL_UINT8(15, coord.decMinutes);
+
+    TEST_ASSERT_TRUE(updateTargetState(&state, ID_TARGET_DEC, "45|30|0"));
     targetCoordinate(&state, &coord);
     TEST_ASSERT_FALSE(coord.decNegative);
 
+    // Malformed payloads are rejected without mutating state.
+    TEST_ASSERT_FALSE(updateTargetState(&state, ID_TARGET_RA, "2|30"));
+    TEST_ASSERT_FALSE(updateTargetState(&state, ID_TARGET_DEC, "bad|0|0"));
+
     // Setup ids are not part of the Target form.
-    TEST_ASSERT_FALSE(updateTargetState(&state, ID_SETUP_HA_HOURS, "7"));
+    TEST_ASSERT_FALSE(updateTargetState(&state, ID_SETUP_HA, "7|30"));
     TEST_ASSERT_FALSE(updateTargetState(&state, 999, "1"));
 }
 
@@ -189,27 +196,39 @@ void test_setup_state_collects_editor_values()
     SetupState state;
     initSetupState(&state);
 
-    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_HA_HOURS, "7"));
-    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_HA_MINUTES, "30"));
-    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_DATE_MONTH, "12"));
-    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_DATE_DAY, "31"));
-    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_DATE_YEAR, "26"));
-    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_TIME_HOURS, "23"));
-    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_TIME_MINUTES, "59"));
-    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_TIME_SECONDS, "59"));
+    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_HA, "7|30"));
+    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_DATE, "12|31|26"));
+    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_TIME, "23|59|59"));
     TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_UTC, "-5"));
-    TEST_ASSERT_EQUAL_INT8(7, state.haHours);
-    TEST_ASSERT_EQUAL_INT8(30, state.haMinutes);
-    TEST_ASSERT_EQUAL_INT8(12, state.dateMonth);
-    TEST_ASSERT_EQUAL_INT8(31, state.dateDay);
-    TEST_ASSERT_EQUAL_INT8(26, state.dateYear);
-    TEST_ASSERT_EQUAL_INT8(23, state.timeHours);
-    TEST_ASSERT_EQUAL_INT8(59, state.timeMinutes);
-    TEST_ASSERT_EQUAL_INT8(59, state.timeSeconds);
+    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_LAT, "-33|52"));
+    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_LON, "76|30"));
+    TEST_ASSERT_EQUAL_UINT8(7, state.haHours);
+    TEST_ASSERT_EQUAL_UINT8(30, state.haMinutes);
+    TEST_ASSERT_EQUAL_UINT8(12, state.dateMonth);
+    TEST_ASSERT_EQUAL_UINT8(31, state.dateDay);
+    TEST_ASSERT_EQUAL_UINT8(26, state.dateYear);
+    TEST_ASSERT_EQUAL_UINT8(23, state.timeHours);
+    TEST_ASSERT_EQUAL_UINT8(59, state.timeMinutes);
+    TEST_ASSERT_EQUAL_UINT8(59, state.timeSeconds);
     TEST_ASSERT_EQUAL_INT32(-5, state.utcOffset);
+    TEST_ASSERT_EQUAL_UINT8(33, state.latDegrees);
+    TEST_ASSERT_EQUAL_UINT8(52, state.latMinutes);
+    TEST_ASSERT_TRUE(state.latSouth);
+    TEST_ASSERT_EQUAL_UINT8(76, state.lonDegrees);
+    TEST_ASSERT_EQUAL_UINT8(30, state.lonMinutes);
+    TEST_ASSERT_TRUE(state.lonEast);  // + on Lon is East; - is West
+
+    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_LON, "-122|25"));
+    TEST_ASSERT_FALSE(state.lonEast);
+    TEST_ASSERT_EQUAL_UINT8(122, state.lonDegrees);
+    TEST_ASSERT_EQUAL_UINT8(25, state.lonMinutes);
+
+    // Malformed payloads are rejected.
+    TEST_ASSERT_FALSE(updateSetupState(&state, ID_SETUP_HA, "7"));
+    TEST_ASSERT_FALSE(updateSetupState(&state, ID_SETUP_TIME, "1|2"));
 
     // Target ids are not part of Setup.
-    TEST_ASSERT_FALSE(updateSetupState(&state, ID_TARGET_RA_HOURS, "2"));
+    TEST_ASSERT_FALSE(updateSetupState(&state, ID_TARGET_RA, "2|0|0"));
     TEST_ASSERT_FALSE(updateSetupState(&state, 999, "1"));
 }
 
@@ -220,14 +239,9 @@ void test_setup_composes()
 {
     SetupState state;
     initSetupState(&state);
-    updateSetupState(&state, ID_SETUP_HA_HOURS, "7");
-    updateSetupState(&state, ID_SETUP_HA_MINUTES, "30");
-    updateSetupState(&state, ID_SETUP_TIME_HOURS, "23");
-    updateSetupState(&state, ID_SETUP_TIME_MINUTES, "59");
-    updateSetupState(&state, ID_SETUP_TIME_SECONDS, "59");
-    updateSetupState(&state, ID_SETUP_DATE_MONTH, "12");
-    updateSetupState(&state, ID_SETUP_DATE_DAY, "31");
-    updateSetupState(&state, ID_SETUP_DATE_YEAR, "26");
+    updateSetupState(&state, ID_SETUP_HA, "7|30");
+    updateSetupState(&state, ID_SETUP_TIME, "23|59|59");
+    updateSetupState(&state, ID_SETUP_DATE, "12|31|26");
     updateSetupState(&state, ID_SETUP_UTC, "2");
 
     char buf[24];
@@ -302,6 +316,11 @@ void test_parse_payload_splits_id_and_value()
     TEST_ASSERT_TRUE(parseMenuPayload("112|", &id, &value));
     TEST_ASSERT_EQUAL_UINT16(ID_GOTO_HOME_YES, id);
     TEST_ASSERT_EQUAL_STRING("", value);
+
+    // MultiInteger payloads carry additional '|' separators inside value.
+    TEST_ASSERT_TRUE(parseMenuPayload("204|-76|30|0", &id, &value));
+    TEST_ASSERT_EQUAL_UINT16(ID_TARGET_DEC, id);
+    TEST_ASSERT_EQUAL_STRING("-76|30|0", value);
 }
 
 void test_parse_payload_rejects_malformed_input()

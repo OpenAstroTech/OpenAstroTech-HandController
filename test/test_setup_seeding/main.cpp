@@ -103,22 +103,18 @@ void test_setup_editor_values_follow_the_state()
     seedDateState(&state, 11, 30, 26);
     seedTimeState(&state, 22, 45, 7);
     seedUtcState(&state, -8);
-    char buf[8];
-    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_HA_HOURS, buf, sizeof(buf)));
-    TEST_ASSERT_EQUAL_STRING("9", buf);
-    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_HA_MINUTES, buf, sizeof(buf)));
-    TEST_ASSERT_EQUAL_STRING("5", buf);
-    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_DATE_MONTH, buf, sizeof(buf)));
-    TEST_ASSERT_EQUAL_STRING("11", buf);
-    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_DATE_YEAR, buf, sizeof(buf)));
-    TEST_ASSERT_EQUAL_STRING("26", buf);
-    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_TIME_SECONDS, buf, sizeof(buf)));
-    TEST_ASSERT_EQUAL_STRING("7", buf);
+    char buf[24];
+    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_HA, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("9|5", buf);
+    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_DATE, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("11|30|26", buf);
+    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_TIME, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("22|45|7", buf);
     TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_UTC, buf, sizeof(buf)));
     TEST_ASSERT_EQUAL_STRING("-8", buf);
     // Store actions and other menus' items are not editors.
     TEST_ASSERT_FALSE(setupEditorValue(&state, ID_SETUP_HA_STORE, buf, sizeof(buf)));
-    TEST_ASSERT_FALSE(setupEditorValue(&state, ID_TARGET_RA_HOURS, buf, sizeof(buf)));
+    TEST_ASSERT_FALSE(setupEditorValue(&state, ID_TARGET_RA, buf, sizeof(buf)));
 }
 
 // -- edits win until stored ---------------------------------------------------
@@ -136,11 +132,11 @@ void test_edits_are_kept_per_form_until_stored()
     TEST_ASSERT_EQUAL_UINT8(15, state.haMinutes);
     TEST_ASSERT_FALSE(isFormEdited(&state, SETUP_FORM_HA));
 
-    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_TIME_HOURS, "22"));
+    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_TIME, "22|0|0"));
     TEST_ASSERT_FALSE(isFormEdited(&state, SETUP_FORM_HA));
     TEST_ASSERT_TRUE(isFormEdited(&state, SETUP_FORM_TIME));
 
-    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_HA_MINUTES, "30"));
+    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_HA, "9|30"));
     TEST_ASSERT_TRUE(isFormEdited(&state, SETUP_FORM_HA));
     TEST_ASSERT_EQUAL_UINT8(30, state.haMinutes);
 
@@ -205,28 +201,32 @@ void test_location_editor_values_follow_the_state()
 {
     SetupState state;
     initSetupState(&state);
-    seedLatState(&state, 48, 7, false);
-    seedLonState(&state, 76, 30, true);
-    char buf[8];
-    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_LAT_DEGREES, buf, sizeof(buf)));
-    TEST_ASSERT_EQUAL_STRING("48", buf);
-    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_LAT_MINUTES, buf, sizeof(buf)));
-    TEST_ASSERT_EQUAL_STRING("7", buf);
-    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_LAT_SOUTH, buf, sizeof(buf)));
-    TEST_ASSERT_EQUAL_STRING("OFF", buf);
-    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_LON_DEGREES, buf, sizeof(buf)));
-    TEST_ASSERT_EQUAL_STRING("76", buf);
-    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_LON_EAST, buf, sizeof(buf)));
-    TEST_ASSERT_EQUAL_STRING("ON", buf);
+    seedLatState(&state, 48, 7, false);  // +48°07' N
+    seedLonState(&state, 76, 30, true);  // +076°30' E
+    char buf[24];
+    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_LAT, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("48|7", buf);
+    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_LON, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("76|30", buf);
     TEST_ASSERT_FALSE(setupEditorValue(&state, ID_SETUP_LOCATION_STORE, buf, sizeof(buf)));
 
-    // The toggles edit like the other editors and mark their own form.
-    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_LAT_SOUTH, "ON"));
+    // Southern latitude and western longitude carry '-'.
+    seedLatState(&state, 33, 52, true);
+    seedLonState(&state, 122, 25, false);
+    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_LAT, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("-33|52", buf);
+    TEST_ASSERT_TRUE(setupEditorValue(&state, ID_SETUP_LON, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("-122|25", buf);
+
+    // Editing marks only that form.
+    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_LAT, "-33|55"));
     TEST_ASSERT_TRUE(state.latSouth);
+    TEST_ASSERT_EQUAL_UINT8(55, state.latMinutes);
     TEST_ASSERT_TRUE(isFormEdited(&state, SETUP_FORM_LAT));
     TEST_ASSERT_FALSE(isFormEdited(&state, SETUP_FORM_LON));
-    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_LON_EAST, "OFF"));
-    TEST_ASSERT_FALSE(state.lonEast);
+    TEST_ASSERT_TRUE(updateSetupState(&state, ID_SETUP_LON, "11|34"));
+    TEST_ASSERT_TRUE(state.lonEast);
+    TEST_ASSERT_EQUAL_UINT8(11, state.lonDegrees);
     TEST_ASSERT_TRUE(isFormEdited(&state, SETUP_FORM_LON));
 }
 

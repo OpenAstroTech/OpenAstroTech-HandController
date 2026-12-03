@@ -26,13 +26,8 @@ enum MenuCommandId : uint16_t
     ID_GOTO_PARK_YES = 122,
     ID_GOTO_UNPARK = 103,
     ID_SUB_TARGET = 20,
-    ID_TARGET_RA_HOURS = 200,
-    ID_TARGET_RA_MINUTES = 201,
-    ID_TARGET_RA_SECONDS = 202,
-    ID_TARGET_DEC_SIGN = 203,
-    ID_TARGET_DEC_DEGREES = 204,
-    ID_TARGET_DEC_MINUTES = 205,
-    ID_TARGET_DEC_SECONDS = 206,
+    ID_TARGET_RA = 200,
+    ID_TARGET_DEC = 204,
     ID_TARGET_SLEW = 207,
     ID_SUB_ALIGN = 30,
     ID_ALIGN_AUTOHOME_RA_Q = 310,
@@ -47,26 +42,17 @@ enum MenuCommandId : uint16_t
     ID_ALIGN_ALT_PLUS = 350,
     ID_ALIGN_ALT_MINUS = 351,
     ID_SUB_SETUP = 40,
-    ID_SETUP_HA_HOURS = 402,
-    ID_SETUP_HA_MINUTES = 403,
+    ID_SETUP_HA = 402,
     ID_SETUP_HA_STORE = 404,
-    ID_SETUP_DATE_MONTH = 410,
-    ID_SETUP_DATE_DAY = 411,
-    ID_SETUP_DATE_YEAR = 412,
+    ID_SETUP_DATE = 410,
     ID_SETUP_DATE_STORE = 413,
-    ID_SETUP_TIME_HOURS = 420,
-    ID_SETUP_TIME_MINUTES = 421,
-    ID_SETUP_TIME_SECONDS = 422,
+    ID_SETUP_TIME = 420,
     ID_SETUP_TIME_STORE = 423,
     ID_SETUP_UTC = 430,
     ID_SETUP_UTC_STORE = 431,
-    ID_SETUP_LAT_DEGREES = 440,
-    ID_SETUP_LAT_MINUTES = 441,
-    ID_SETUP_LAT_SOUTH = 442,
+    ID_SETUP_LAT = 440,
     ID_SETUP_LOCATION_STORE = 443,  // composes :St# and :Sg#
-    ID_SETUP_LON_DEGREES = 450,
-    ID_SETUP_LON_MINUTES = 451,
-    ID_SETUP_LON_EAST = 452,
+    ID_SETUP_LON = 450,
     ID_SUB_FOCUS = 50,
     ID_FOCUS_IN = 500,
     ID_FOCUS_OUT = 501,
@@ -263,26 +249,112 @@ inline void initTargetState(TargetState* state)
     memset(state, 0, sizeof(TargetState));
 }
 
+// Parses exactly `expectedCount` '|'-separated decimal integers from a
+// MultiInteger payload (e.g. "12|34|56" or "-76|30|0"). When `firstNegative`
+// is non-null, a leading '-' on the first token sets *firstNegative = true
+// (including "-0|...") and parts[0] receives its unsigned magnitude.
+// Returns false without partial commits when the token count or syntax fails.
+inline bool parsePipeParts(const char* value, long* parts, uint8_t expectedCount, bool* firstNegative)
+{
+    if (value == nullptr || parts == nullptr || expectedCount == 0)
+    {
+        return false;
+    }
+    bool neg = false;
+    const char* p = value;
+    for (uint8_t i = 0; i < expectedCount; i++)
+    {
+        const char* sep = strchr(p, '|');
+        const char* tokEnd = (sep != nullptr) ? sep : (p + strlen(p));
+        if (tokEnd == p)
+        {
+            return false;
+        }
+        const char* numStart = p;
+        if (i == 0 && firstNegative != nullptr)
+        {
+            if (*numStart == '-')
+            {
+                neg = true;
+                numStart++;
+            }
+            else if (*numStart == '+')
+            {
+                numStart++;
+            }
+            if (numStart >= tokEnd || *numStart < '0' || *numStart > '9')
+            {
+                return false;
+            }
+        }
+        else
+        {
+            const char* check = numStart;
+            if (*check == '-' || *check == '+')
+            {
+                check++;
+            }
+            if (check >= tokEnd || *check < '0' || *check > '9')
+            {
+                return false;
+            }
+        }
+        char* end = nullptr;
+        long val = strtol(numStart, &end, 10);
+        if (end != tokEnd)
+        {
+            return false;
+        }
+        parts[i] = val;
+        if (i + 1 < expectedCount)
+        {
+            if (sep == nullptr)
+            {
+                return false;
+            }
+            p = sep + 1;
+        }
+        else if (sep != nullptr)
+        {
+            return false;  // unexpected extra tokens
+        }
+    }
+    if (firstNegative != nullptr)
+    {
+        *firstNegative = neg;
+    }
+    return true;
+}
+
 // Applies a Target editor item's confirmed value to the state; returns
-// false when the id is not part of the form. A confirmed edit makes the
-// form "edited": entering it again keeps the user's values.
+// false when the id is not part of the form or the payload is malformed. A
+// confirmed edit makes the form "edited": entering it again keeps the
+// user's values.
 inline bool updateTargetState(TargetState* state, uint16_t id, const char* value)
 {
     if (state == nullptr || value == nullptr)
     {
         return false;
     }
-    long v = atol(value);
+    long parts[3] = {0, 0, 0};
+    bool neg = false;
     switch (id)
     {
-        case ID_TARGET_RA_HOURS:    state->target.raHours = (uint8_t) v; break;
-        case ID_TARGET_RA_MINUTES:  state->target.raMinutes = (uint8_t) v; break;
-        case ID_TARGET_RA_SECONDS:  state->target.raSeconds = (uint8_t) v; break;
-        case ID_TARGET_DEC_SIGN:    state->target.decNegative = (strcmp(value, "ON") == 0); break;
-        case ID_TARGET_DEC_DEGREES: state->target.decDegrees = (uint8_t) v; break;
-        case ID_TARGET_DEC_MINUTES: state->target.decMinutes = (uint8_t) v; break;
-        case ID_TARGET_DEC_SECONDS: state->target.decSeconds = (uint8_t) v; break;
-        default: return false;
+        case ID_TARGET_RA:
+            if (!parsePipeParts(value, parts, 3, nullptr)) return false;
+            state->target.raHours   = (uint8_t) parts[0];
+            state->target.raMinutes = (uint8_t) parts[1];
+            state->target.raSeconds = (uint8_t) parts[2];
+            break;
+        case ID_TARGET_DEC:
+            if (!parsePipeParts(value, parts, 3, &neg)) return false;
+            state->target.decNegative = neg;
+            state->target.decDegrees  = (uint8_t) parts[0];
+            state->target.decMinutes  = (uint8_t) parts[1];
+            state->target.decSeconds  = (uint8_t) parts[2];
+            break;
+        default:
+            return false;
     }
     state->edited = true;
     return true;
@@ -371,8 +443,9 @@ inline bool parseGxPosition(const char* gx, SkyCoordinate* out)
     return false;
 }
 
-// Formats a Target editor's value string (as Menu::setItemValueById takes
-// it) for a coordinate; returns false for ids outside the Target form.
+// Formats a Target editor's MultiInteger payload string (as
+// Menu::setItemValueById takes it) for a coordinate; returns false for ids
+// outside the Target form.
 inline bool targetEditorValue(const SkyCoordinate& c, uint16_t id, char* out, size_t outSize)
 {
     if (out == nullptr || outSize == 0)
@@ -381,14 +454,15 @@ inline bool targetEditorValue(const SkyCoordinate& c, uint16_t id, char* out, si
     }
     switch (id)
     {
-        case ID_TARGET_RA_HOURS:    snprintf(out, outSize, "%u", c.raHours); return true;
-        case ID_TARGET_RA_MINUTES:  snprintf(out, outSize, "%u", c.raMinutes); return true;
-        case ID_TARGET_RA_SECONDS:  snprintf(out, outSize, "%u", c.raSeconds); return true;
-        case ID_TARGET_DEC_SIGN:    strncpy(out, c.decNegative ? "ON" : "OFF", outSize); out[outSize - 1] = '\0'; return true;
-        case ID_TARGET_DEC_DEGREES: snprintf(out, outSize, "%u", c.decDegrees); return true;
-        case ID_TARGET_DEC_MINUTES: snprintf(out, outSize, "%u", c.decMinutes); return true;
-        case ID_TARGET_DEC_SECONDS: snprintf(out, outSize, "%u", c.decSeconds); return true;
-        default: return false;
+        case ID_TARGET_RA:
+            snprintf(out, outSize, "%u|%u|%u", c.raHours, c.raMinutes, c.raSeconds);
+            return true;
+        case ID_TARGET_DEC:
+            snprintf(out, outSize, "%s%u|%u|%u",
+                     c.decNegative ? "-" : "", c.decDegrees, c.decMinutes, c.decSeconds);
+            return true;
+        default:
+            return false;
     }
 }
 
@@ -408,22 +482,13 @@ inline uint8_t setupFormForEditor(uint16_t id)
 {
     switch (id)
     {
-        case ID_SETUP_HA_HOURS:
-        case ID_SETUP_HA_MINUTES:   return SETUP_FORM_HA;
-        case ID_SETUP_DATE_MONTH:
-        case ID_SETUP_DATE_DAY:
-        case ID_SETUP_DATE_YEAR:    return SETUP_FORM_DATE;
-        case ID_SETUP_TIME_HOURS:
-        case ID_SETUP_TIME_MINUTES:
-        case ID_SETUP_TIME_SECONDS: return SETUP_FORM_TIME;
-        case ID_SETUP_UTC:          return SETUP_FORM_UTC;
-        case ID_SETUP_LAT_DEGREES:
-        case ID_SETUP_LAT_MINUTES:
-        case ID_SETUP_LAT_SOUTH:    return SETUP_FORM_LAT;
-        case ID_SETUP_LON_DEGREES:
-        case ID_SETUP_LON_MINUTES:
-        case ID_SETUP_LON_EAST:     return SETUP_FORM_LON;
-        default:                    return SETUP_FORM_NONE;
+        case ID_SETUP_HA:   return SETUP_FORM_HA;
+        case ID_SETUP_DATE: return SETUP_FORM_DATE;
+        case ID_SETUP_TIME: return SETUP_FORM_TIME;
+        case ID_SETUP_UTC:  return SETUP_FORM_UTC;
+        case ID_SETUP_LAT:  return SETUP_FORM_LAT;
+        case ID_SETUP_LON:  return SETUP_FORM_LON;
+        default:            return SETUP_FORM_NONE;
     }
 }
 
@@ -612,7 +677,9 @@ inline void seedLonState(SetupState* state, uint8_t degrees, uint8_t minutes, bo
 }
 
 // Formats a Setup editor's value string (as Menu::setItemValueById takes
-// it); returns false for ids that are not Setup editors.
+// it); returns false for ids that are not Setup editors. Lat uses +N / -S
+// and Lon uses +E / -W (matching GPS / OAT's LCD; Meade's east-negative
+// wire sign is applied by composeLongitudeCommand).
 inline bool setupEditorValue(const SetupState* state, uint16_t id, char* out, size_t outSize)
 {
     if (state == nullptr || out == nullptr || outSize == 0)
@@ -621,53 +688,77 @@ inline bool setupEditorValue(const SetupState* state, uint16_t id, char* out, si
     }
     switch (id)
     {
-        case ID_SETUP_HA_HOURS:     snprintf(out, outSize, "%u", state->haHours); return true;
-        case ID_SETUP_HA_MINUTES:   snprintf(out, outSize, "%u", state->haMinutes); return true;
-        case ID_SETUP_DATE_MONTH:   snprintf(out, outSize, "%u", state->dateMonth); return true;
-        case ID_SETUP_DATE_DAY:     snprintf(out, outSize, "%u", state->dateDay); return true;
-        case ID_SETUP_DATE_YEAR:    snprintf(out, outSize, "%u", state->dateYear); return true;
-        case ID_SETUP_TIME_HOURS:   snprintf(out, outSize, "%u", state->timeHours); return true;
-        case ID_SETUP_TIME_MINUTES: snprintf(out, outSize, "%u", state->timeMinutes); return true;
-        case ID_SETUP_TIME_SECONDS: snprintf(out, outSize, "%u", state->timeSeconds); return true;
-        case ID_SETUP_UTC:          snprintf(out, outSize, "%d", state->utcOffset); return true;
-        case ID_SETUP_LAT_DEGREES:  snprintf(out, outSize, "%u", state->latDegrees); return true;
-        case ID_SETUP_LAT_MINUTES:  snprintf(out, outSize, "%u", state->latMinutes); return true;
-        case ID_SETUP_LAT_SOUTH:    strncpy(out, state->latSouth ? "ON" : "OFF", outSize); out[outSize - 1] = '\0'; return true;
-        case ID_SETUP_LON_DEGREES:  snprintf(out, outSize, "%u", state->lonDegrees); return true;
-        case ID_SETUP_LON_MINUTES:  snprintf(out, outSize, "%u", state->lonMinutes); return true;
-        case ID_SETUP_LON_EAST:     strncpy(out, state->lonEast ? "ON" : "OFF", outSize); out[outSize - 1] = '\0'; return true;
-        default: return false;
+        case ID_SETUP_HA:
+            snprintf(out, outSize, "%u|%u", state->haHours, state->haMinutes);
+            return true;
+        case ID_SETUP_DATE:
+            snprintf(out, outSize, "%u|%u|%u", state->dateMonth, state->dateDay, state->dateYear);
+            return true;
+        case ID_SETUP_TIME:
+            snprintf(out, outSize, "%u|%u|%u", state->timeHours, state->timeMinutes, state->timeSeconds);
+            return true;
+        case ID_SETUP_UTC:
+            snprintf(out, outSize, "%d", state->utcOffset);
+            return true;
+        case ID_SETUP_LAT:
+            snprintf(out, outSize, "%s%u|%u", state->latSouth ? "-" : "", state->latDegrees, state->latMinutes);
+            return true;
+        case ID_SETUP_LON:
+            snprintf(out, outSize, "%s%u|%u", state->lonEast ? "" : "-", state->lonDegrees, state->lonMinutes);
+            return true;
+        default:
+            return false;
     }
 }
 
 // Applies a Setup editor item's confirmed value to the state and marks its
-// form edited; returns false when the id is not a Setup editor. The date
-// year is kept as the 2-digit form :SC takes.
+// form edited; returns false when the id is not a Setup editor or the
+// payload is malformed. The date year is kept as the 2-digit form :SC takes.
 inline bool updateSetupState(SetupState* state, uint16_t id, const char* value)
 {
     if (state == nullptr || value == nullptr)
     {
         return false;
     }
-    long v = atol(value);
+    long parts[3] = {0, 0, 0};
+    bool neg = false;
     switch (id)
     {
-        case ID_SETUP_HA_HOURS:     state->haHours = (uint8_t) v; break;
-        case ID_SETUP_HA_MINUTES:   state->haMinutes = (uint8_t) v; break;
-        case ID_SETUP_DATE_MONTH:   state->dateMonth = (uint8_t) v; break;
-        case ID_SETUP_DATE_DAY:     state->dateDay = (uint8_t) v; break;
-        case ID_SETUP_DATE_YEAR:    state->dateYear = (uint8_t) v; break;
-        case ID_SETUP_TIME_HOURS:   state->timeHours = (uint8_t) v; break;
-        case ID_SETUP_TIME_MINUTES: state->timeMinutes = (uint8_t) v; break;
-        case ID_SETUP_TIME_SECONDS: state->timeSeconds = (uint8_t) v; break;
-        case ID_SETUP_UTC:          state->utcOffset = (int) v; break;
-        case ID_SETUP_LAT_DEGREES:  state->latDegrees = (uint8_t) v; break;
-        case ID_SETUP_LAT_MINUTES:  state->latMinutes = (uint8_t) v; break;
-        case ID_SETUP_LAT_SOUTH:    state->latSouth = (strcmp(value, "ON") == 0); break;
-        case ID_SETUP_LON_DEGREES:  state->lonDegrees = (uint8_t) v; break;
-        case ID_SETUP_LON_MINUTES:  state->lonMinutes = (uint8_t) v; break;
-        case ID_SETUP_LON_EAST:     state->lonEast = (strcmp(value, "ON") == 0); break;
-        default: return false;
+        case ID_SETUP_HA:
+            if (!parsePipeParts(value, parts, 2, nullptr)) return false;
+            state->haHours   = (uint8_t) parts[0];
+            state->haMinutes = (uint8_t) parts[1];
+            break;
+        case ID_SETUP_DATE:
+            if (!parsePipeParts(value, parts, 3, nullptr)) return false;
+            state->dateMonth = (uint8_t) parts[0];
+            state->dateDay   = (uint8_t) parts[1];
+            state->dateYear  = (uint8_t) parts[2];
+            break;
+        case ID_SETUP_TIME:
+            if (!parsePipeParts(value, parts, 3, nullptr)) return false;
+            state->timeHours   = (uint8_t) parts[0];
+            state->timeMinutes = (uint8_t) parts[1];
+            state->timeSeconds = (uint8_t) parts[2];
+            break;
+        case ID_SETUP_UTC:
+            if (!parsePipeParts(value, parts, 1, nullptr)) return false;
+            state->utcOffset = (int) parts[0];
+            break;
+        case ID_SETUP_LAT:
+            if (!parsePipeParts(value, parts, 2, &neg)) return false;
+            state->latSouth   = neg;
+            state->latDegrees = (uint8_t) parts[0];
+            state->latMinutes = (uint8_t) parts[1];
+            break;
+        case ID_SETUP_LON:
+            if (!parsePipeParts(value, parts, 2, &neg)) return false;
+            state->lonEast    = !neg;  // + is East, - is West
+            state->lonDegrees = (uint8_t) parts[0];
+            state->lonMinutes = (uint8_t) parts[1];
+            break;
+        default:
+            return false;
     }
     state->editedForms |= setupFormForEditor(id);
     return true;

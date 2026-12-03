@@ -159,17 +159,18 @@ void test_def_parses_structurally()
     TEST_ASSERT_EQUAL_INT(9, submenus);
 }
 
-// The Setup menu edits the site location: latitude and longitude forms
-// with their hemisphere toggles and one Store action for both.
-void test_setup_edits_the_location()
+// Target and Setup group multi-part coordinates, dates, times and locations
+// into MultiInteger rows (one row per group, edited part by part in place).
+void test_setup_and_target_use_multi_integer_rows()
 {
     String def = buildMenuDef(nullptr);
-    TEST_ASSERT_TRUE(contains(def, "IntegerRanged, 440, \"Lat degrees\", 0, 90"));
-    TEST_ASSERT_TRUE(contains(def, "IntegerRanged, 441, \"Lat minutes\", 0, 59"));
-    TEST_ASSERT_TRUE(contains(def, "Toggle, 442, \"Lat south\""));
-    TEST_ASSERT_TRUE(contains(def, "IntegerRanged, 450, \"Lon degrees\", 0, 180"));
-    TEST_ASSERT_TRUE(contains(def, "IntegerRanged, 451, \"Lon minutes\", 0, 59"));
-    TEST_ASSERT_TRUE(contains(def, "Toggle, 452, \"Lon east\""));
+    TEST_ASSERT_TRUE(contains(def, "MultiInteger, 200, \"RA\", 0, 23, \"h\", 0, 59, \"m\", 0, 59, \"s\""));
+    TEST_ASSERT_TRUE(contains(def, "MultiInteger, 204, \"DEC\", \xC2\xB1, 0, 90, \"\xC2\xB0\", 0, 59, \"'\", 0, 59, \"\\\"\""));
+    TEST_ASSERT_TRUE(contains(def, "MultiInteger, 402, \"HA\", 0, 23, \"h\", 0, 59, \"m\""));
+    TEST_ASSERT_TRUE(contains(def, "MultiInteger, 410, \"Date\", 1, 12, \"/\", 1, 31, \"/\", 0, 99, \"\""));
+    TEST_ASSERT_TRUE(contains(def, "MultiInteger, 420, \"Time\", 0, 23, \":\", 0, 59, \":\", 0, 59, \"\""));
+    TEST_ASSERT_TRUE(contains(def, "MultiInteger, 440, \"Lat\", \xC2\xB1, 0, 90, \"\xC2\xB0\", 0, 59, \"'\""));
+    TEST_ASSERT_TRUE(contains(def, "MultiInteger, 450, \"Lon\", \xC2\xB1, 0, 180, \"\xC2\xB0\", 0, 59, \"'\""));
     TEST_ASSERT_TRUE(contains(def, "Action, 443, \"Store location\""));
 }
 
@@ -233,7 +234,7 @@ int main()
     RUN_TEST(test_az_alt_gate_nudges);
     RUN_TEST(test_utc_offset_editor_spans_the_sign);
     RUN_TEST(test_def_parses_structurally);
-    RUN_TEST(test_setup_edits_the_location);
+    RUN_TEST(test_setup_and_target_use_multi_integer_rows);
     RUN_TEST(test_status_boxes_follow_the_hardware_profile);
     RUN_TEST(test_confirm_cursors_land_on_no);
     return UNITY_END();

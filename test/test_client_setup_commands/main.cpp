@@ -12,7 +12,7 @@ void test_local_time_set_updates_the_time_form()
 {
     SetupState state;
     initSetupState(&state);
-    updateSetupState(&state, ID_SETUP_TIME_HOURS, "1");  // a pending edit...
+    updateSetupState(&state, ID_SETUP_TIME, "1|0|0");  // a pending edit...
 
     TEST_ASSERT_EQUAL_UINT8(SETUP_FORM_TIME, applyClientSetupCommand(":SL22:45:07#", &state));
     TEST_ASSERT_EQUAL_UINT8(22, state.timeHours);

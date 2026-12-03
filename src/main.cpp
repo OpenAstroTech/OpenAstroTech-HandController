@@ -66,15 +66,14 @@ static const struct SetupPoll
     const char* command;
     const char* key;         // Controller::cachePollReply key
     uint8_t form;            // SetupForm bit
-    uint16_t firstEditor;    // the form's editor item ids, inclusive
-    uint16_t lastEditor;
+    uint16_t editorId;       // the form's single editor item id
 } SETUP_POLLS[] = {
-    {":XGH#", "GH", SETUP_FORM_HA,   ID_SETUP_HA_HOURS,   ID_SETUP_HA_MINUTES},
-    {":GL#", "GL", SETUP_FORM_TIME, ID_SETUP_TIME_HOURS, ID_SETUP_TIME_SECONDS},
-    {":GC#", "GC", SETUP_FORM_DATE, ID_SETUP_DATE_MONTH, ID_SETUP_DATE_YEAR},
-    {":GG#", "GG", SETUP_FORM_UTC,  ID_SETUP_UTC,        ID_SETUP_UTC},
-    {":Gt#", "Gt", SETUP_FORM_LAT,  ID_SETUP_LAT_DEGREES, ID_SETUP_LAT_SOUTH},
-    {":Gg#", "Gg", SETUP_FORM_LON,  ID_SETUP_LON_DEGREES, ID_SETUP_LON_EAST},
+    {":XGH#", "GH", SETUP_FORM_HA,   ID_SETUP_HA},
+    {":GL#",  "GL", SETUP_FORM_TIME, ID_SETUP_TIME},
+    {":GC#",  "GC", SETUP_FORM_DATE, ID_SETUP_DATE},
+    {":GG#",  "GG", SETUP_FORM_UTC,  ID_SETUP_UTC},
+    {":Gt#",  "Gt", SETUP_FORM_LAT,  ID_SETUP_LAT},
+    {":Gg#",  "Gg", SETUP_FORM_LON,  ID_SETUP_LON},
 };
 static const int SETUP_POLL_COUNT = sizeof(SETUP_POLLS) / sizeof(SETUP_POLLS[0]);
 static const unsigned long SETUP_POLL_MS = 1000;
@@ -126,12 +125,13 @@ static bool seedTargetFromScope()
         return false;
     }
     seedTargetState(&menuTargetState, here);
-    char buf[8];
-    for (uint16_t id = ID_TARGET_RA_HOURS; id <= ID_TARGET_DEC_SECONDS; id++)
+    char buf[24];
+    static const uint16_t TARGET_EDITORS[] = {ID_TARGET_RA, ID_TARGET_DEC};
+    for (unsigned i = 0; i < sizeof(TARGET_EDITORS) / sizeof(TARGET_EDITORS[0]); i++)
     {
-        if (targetEditorValue(here, id, buf, sizeof(buf)))
+        if (targetEditorValue(here, TARGET_EDITORS[i], buf, sizeof(buf)))
         {
-            menuRoot->setItemValueById(id, buf);
+            menuRoot->setItemValueById(TARGET_EDITORS[i], buf);
         }
     }
     return true;
@@ -227,20 +227,17 @@ static bool applySetupPoll(int i)
 static bool pushSetupEditors(uint8_t forms)
 {
     bool pushed = false;
-    char buf[8];
+    char buf[24];
     for (int i = 0; i < SETUP_POLL_COUNT; i++)
     {
         if ((SETUP_POLLS[i].form & forms) == 0)
         {
             continue;
         }
-        for (uint16_t id = SETUP_POLLS[i].firstEditor; id <= SETUP_POLLS[i].lastEditor; id++)
+        if (setupEditorValue(&menuSetupState, SETUP_POLLS[i].editorId, buf, sizeof(buf)))
         {
-            if (setupEditorValue(&menuSetupState, id, buf, sizeof(buf)))
-            {
-                menuRoot->setItemValueById(id, buf);
-                pushed = true;
-            }
+            menuRoot->setItemValueById(SETUP_POLLS[i].editorId, buf);
+            pushed = true;
         }
     }
     return pushed;

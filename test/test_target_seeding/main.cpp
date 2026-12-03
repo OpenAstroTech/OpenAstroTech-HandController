@@ -51,31 +51,30 @@ void test_parse_gx_position_rejects_replies_without_a_position()
     TEST_ASSERT_EQUAL_UINT8(6, here.decSeconds);
 }
 
-// Each Target editor's value string for a coordinate; ids outside the form
-// are refused.
+// Each Target editor's MultiInteger payload for a coordinate; ids outside
+// the form are refused.
 void test_target_editor_values_follow_the_coordinate()
 {
     SkyCoordinate here = {0, 5, 7, true, 61, 0, 1};  // 00h05m07s  -61d00'01"
-    char buf[8];
-    TEST_ASSERT_TRUE(targetEditorValue(here, ID_TARGET_RA_HOURS, buf, sizeof(buf)));
-    TEST_ASSERT_EQUAL_STRING("0", buf);
-    TEST_ASSERT_TRUE(targetEditorValue(here, ID_TARGET_RA_MINUTES, buf, sizeof(buf)));
-    TEST_ASSERT_EQUAL_STRING("5", buf);
-    TEST_ASSERT_TRUE(targetEditorValue(here, ID_TARGET_RA_SECONDS, buf, sizeof(buf)));
-    TEST_ASSERT_EQUAL_STRING("7", buf);
-    TEST_ASSERT_TRUE(targetEditorValue(here, ID_TARGET_DEC_SIGN, buf, sizeof(buf)));
-    TEST_ASSERT_EQUAL_STRING("ON", buf);
-    TEST_ASSERT_TRUE(targetEditorValue(here, ID_TARGET_DEC_DEGREES, buf, sizeof(buf)));
-    TEST_ASSERT_EQUAL_STRING("61", buf);
-    TEST_ASSERT_TRUE(targetEditorValue(here, ID_TARGET_DEC_MINUTES, buf, sizeof(buf)));
-    TEST_ASSERT_EQUAL_STRING("0", buf);
-    TEST_ASSERT_TRUE(targetEditorValue(here, ID_TARGET_DEC_SECONDS, buf, sizeof(buf)));
-    TEST_ASSERT_EQUAL_STRING("1", buf);
+    char buf[24];
+    TEST_ASSERT_TRUE(targetEditorValue(here, ID_TARGET_RA, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("0|5|7", buf);
+    TEST_ASSERT_TRUE(targetEditorValue(here, ID_TARGET_DEC, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("-61|0|1", buf);
 
     here.decNegative = false;
-    TEST_ASSERT_TRUE(targetEditorValue(here, ID_TARGET_DEC_SIGN, buf, sizeof(buf)));
-    TEST_ASSERT_EQUAL_STRING("OFF", buf);
-    TEST_ASSERT_FALSE(targetEditorValue(here, ID_SETUP_HA_HOURS, buf, sizeof(buf)));
+    TEST_ASSERT_TRUE(targetEditorValue(here, ID_TARGET_DEC, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("61|0|1", buf);
+
+    // Negative zero degrees keeps its '-' sign.
+    here.decNegative = true;
+    here.decDegrees = 0;
+    here.decMinutes = 30;
+    here.decSeconds = 0;
+    TEST_ASSERT_TRUE(targetEditorValue(here, ID_TARGET_DEC, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("-0|30|0", buf);
+
+    TEST_ASSERT_FALSE(targetEditorValue(here, ID_SETUP_HA, buf, sizeof(buf)));
 }
 
 // Seeding copies the position and clears the edited flag; an editor confirm
@@ -93,7 +92,7 @@ void test_edits_are_kept_until_a_slew()
     TEST_ASSERT_EQUAL_UINT8(9, coord.raHours);
     TEST_ASSERT_FALSE(state.edited);
 
-    TEST_ASSERT_TRUE(updateTargetState(&state, ID_TARGET_RA_HOURS, "10"));
+    TEST_ASSERT_TRUE(updateTargetState(&state, ID_TARGET_RA, "10|15|23"));
     TEST_ASSERT_TRUE(state.edited);
     targetCoordinate(&state, &coord);
     TEST_ASSERT_EQUAL_UINT8(10, coord.raHours);
