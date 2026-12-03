@@ -1,3 +1,5 @@
 .pio
 .vscode
+# Git Bash crash dumps (Cygwin/MSYS stack traces), not project files
+*.stackdump
 
