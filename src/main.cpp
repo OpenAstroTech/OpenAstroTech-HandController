@@ -753,7 +753,11 @@ void setup()
     initTargetState(&menuTargetState);
     initSetupState(&menuSetupState);
 
+#if ROTARY_ENCODER_INVERT
+    rotaryInput = new RotaryEncoder(ROTARY_ENCODER_DT_PIN, ROTARY_ENCODER_CLK_PIN, ROTARY_ENCODER_SW_PIN);
+#else
     rotaryInput = new RotaryEncoder(ROTARY_ENCODER_CLK_PIN, ROTARY_ENCODER_DT_PIN, ROTARY_ENCODER_SW_PIN);
+#endif
     rotaryAsJog.begin(rotaryInput);
     pipeline->setClientCommandObserver(&setupStreamObserver);  // remember what a client pushes
 
