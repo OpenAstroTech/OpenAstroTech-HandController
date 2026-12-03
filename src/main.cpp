@@ -824,9 +824,12 @@ void loop()
             lastXGMAttempt = millis();
             enqueueCommand(":XGM#");
         }
-        // The mount's firmware version for the idle screen, same retry: the
-        // first request after boot can be lost to the silence give-up too.
-        if (mountSerial->connected() && controller->getLastFWVersion().length() == 0
+        // The mount's firmware version for the idle screen. Wait until :XGM#
+        // has answered so we never queue both back-to-back while the mount is
+        // still waking up (a late :XGM# reply after the 300 ms silence timeout
+        // would otherwise land in :GVN#'s await window).
+        if (mountSerial->connected() && controller->getLastXGM().length() > 0
+            && controller->getLastFWVersion().length() == 0
             && millis() - lastFWVersionAttempt >= XGM_RETRY_MS)
         {
             lastFWVersionAttempt = millis();

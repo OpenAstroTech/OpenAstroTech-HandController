@@ -211,6 +211,28 @@ void test_firmware_version_reply_is_cached_for_both_sources()
     TEST_ASSERT_EQUAL_STRING(BENCH_GVN_REPLY, controller->getLastFWVersion().c_str());
 }
 
+// Regression: on boot, if :XGM# timed out at 300 ms while the mount was still
+// waking up and :GVN# was queued right behind it, the late :XGM# reply landed
+// in :GVN#'s await window and got cached as the firmware version
+// ("MOUNT MEGA,NEMA|16|3600..."). Non-version replies must never poison the
+// cached firmware version (and vice versa for :XGM#).
+void test_late_xgm_reply_does_not_poison_firmware_version()
+{
+    resetPipeline();
+    queue->enqueue(new MessageJob(":GVN#", JobSource::FromController));
+    tick();
+    mount.feed(BENCH_XGM_REPLY);  // stale :XGM# reply arriving in :GVN#'s window
+    tick();
+    TEST_ASSERT_EQUAL_STRING("", controller->getLastFWVersion().c_str());
+
+    // Conversely, a :GVN# reply must not poison the :XGM# hardware profile.
+    queue->enqueue(new MessageJob(":XGM#", JobSource::FromController));
+    tick();
+    mount.feed(BENCH_GVN_REPLY);
+    tick();
+    TEST_ASSERT_EQUAL_STRING("", controller->getLastXGM().c_str());
+}
+
 void test_stale_mount_bytes_are_discarded_while_idle()
 {
     resetPipeline();
@@ -480,6 +502,7 @@ int main()
     RUN_TEST(test_controller_xgm_reply_is_cached_for_hardware_gating);
     RUN_TEST(test_client_xgm_passthrough_is_cached_too);
     RUN_TEST(test_firmware_version_reply_is_cached_for_both_sources);
+    RUN_TEST(test_late_xgm_reply_does_not_poison_firmware_version);
     RUN_TEST(test_controller_poll_reply_is_cached);
     RUN_TEST(test_client_poll_passthrough_is_cached_too);
     RUN_TEST(test_date_and_utc_offset_polls_are_cached);

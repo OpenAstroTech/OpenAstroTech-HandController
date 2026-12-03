@@ -31,6 +31,43 @@ inline const char* pollKeyFor(const String& command)
     return nullptr;
 }
 
+// Sanity checks for cached handshake replies so a late reply from a
+// timed-out command cannot poison another command's cache slot.
+// :GVN# answers e.g. "v1.14.1#" (optional 'v'/'V', digits and dots, optional '#').
+inline bool isValidFWVersionReply(const String& reply)
+{
+    const char* p = reply.c_str();
+    if (*p == 'v' || *p == 'V') p++;
+    bool hasDigit = false;
+    bool hasDot = false;
+    int len = 0;
+    while (*p != '\0' && *p != '#')
+    {
+        if (*p >= '0' && *p <= '9')
+        {
+            hasDigit = true;
+        }
+        else if (*p == '.')
+        {
+            hasDot = true;
+        }
+        else
+        {
+            return false;
+        }
+        if (++len > 16) return false;
+        p++;
+    }
+    return hasDigit && hasDot && (*p == '\0' || (*p == '#' && *(p + 1) == '\0'));
+}
+
+// :XGM# answers the hardware profile (comma-separated fields including
+// pipe-delimited stepper descriptors like "Mega,NEMA|16|3600,...#").
+inline bool isValidXgmReply(const String& reply)
+{
+    return reply.indexOf(',') >= 0 && reply.indexOf('|') >= 0;
+}
+
 // Sees every command a PC client sends through the HC to the mount, as it
 // goes out. The Setup menu uses it to remember what a client pushed
 // (:St :Sg :SL :SC :SG - see applyClientSetupCommand).
@@ -124,15 +161,18 @@ public:
                         // when the mount answers.
                         else if (_activeJob->getCommand().startsWith(":XGM"))
                         {
-                            _controller->setLastXGM(reply);
+                            if (isValidXgmReply(reply))
+                            {
+                                _controller->setLastXGM(reply);
+                            }
                         }
-                        // Cache the Setup menu's polls for both sources: the
-                        // menu's editors follow these replies (see
-                        // Controller::cachePollReply).
                         // Cache the mount's firmware version for the idle screen.
                         else if (_activeJob->getCommand().startsWith(":GVN"))
                         {
-                            _controller->setLastFWVersion(reply);
+                            if (isValidFWVersionReply(reply))
+                            {
+                                _controller->setLastFWVersion(reply);
+                            }
                         }
                         else if (pollKeyFor(_activeJob->getCommand()) != nullptr)
                         {
